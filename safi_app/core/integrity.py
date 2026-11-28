@@ -85,14 +85,14 @@ def enforce_at_boot(app_logger=None, status: Optional[Dict[str, Any]] = None) ->
     mode = os.environ.get("SAFI_ENFORCE_INTEGRITY", "").strip().lower()
     pin = os.environ.get("SAFI_EXPECTED_FINGERPRINT", "").strip().lower()
 
-    pin_mismatch = bool(pin) and s["fingerprint"] is not None and pin != s["fingerprint"]
+    pin_mismatch = bool(pin) and (s["fingerprint"] is None or pin != s["fingerprint"])
     if pin and not pin_mismatch and s["fingerprint"] is not None:
         logger.info(f"TCB fingerprint matches the operator's pinned value ({pin[:16]}…).")
     elif pin_mismatch:
         logger.error(
             f"TCB FINGERPRINT PIN MISMATCH — the operator pinned "
             f"{pin} (SAFI_EXPECTED_FINGERPRINT) but this tree measures "
-            f"{s['fingerprint']}. If this is a deliberate upgrade, update the pin "
+            f"{s['fingerprint'] or 'unverifiable'}. If this is a deliberate upgrade, update the pin "
             f"from the new release's published TCB Fingerprint line; otherwise treat "
             f"the deployment as tampered."
         )

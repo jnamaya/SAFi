@@ -2957,7 +2957,7 @@ class SAFi:
         }
 
     def _append_log(self, log_entry: Dict[str, Any]):
-        if not getattr(self.config, "DEBUG_JSONL_LOGS", True):
+        if not getattr(self.config, "DEBUG_JSONL_LOGS", False):
             return
         log_path = Path(self.log_dir)
         if self.log_template:
