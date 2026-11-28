@@ -1,4 +1,4 @@
-# SAFi - Self-Alignment Framework Interface
+# SAFi: The governance gateway for AI agents
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)

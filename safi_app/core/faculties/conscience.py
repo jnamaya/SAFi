@@ -19,8 +19,17 @@ import logging
 CONSCIENCE_TEMPERATURE = 0.0
 
 
-_AUDIT_TAGS = ("user_prompt", "ai_reflection", "retrieved_context", "final_output", "redirect_message", "recent_history", "proposed_action")
-_AUDIT_TAG_RE = re.compile(r"</?\s*(?:%s)\s*>" % "|".join(_AUDIT_TAGS), re.IGNORECASE)
+_AUDIT_TAGS = (
+    "user_prompt",
+    "ai_reflection",
+    "retrieved_context",
+    "final_output",
+    "redirect_message",
+    "recent_history",
+    "proposed_action",
+    "agent_scope",
+)
+_AUDIT_TAG_RE = re.compile(r"</?\s*(?:%s)\b[^>]*>?" % "|".join(_AUDIT_TAGS), re.IGNORECASE)
 
 
 CONFIDENCE_CALIBRATION_INSTRUCTION = (
@@ -112,11 +121,15 @@ class ConscienceAuditor:
 
     @staticmethod
     def _attach_scoring_guide(ledger: List[Dict[str, Any]], rubrics: List[Dict[str, Any]]):
+        if not isinstance(ledger, list):
+            return []
+        clean_ledger = [e for e in ledger if isinstance(e, dict)]
         guides = {
             str(rubric.get("value") or "").strip().casefold(): rubric.get("scoring_guide") or []
             for rubric in rubrics
+            if isinstance(rubric, dict)
         }
-        for entry in ledger or []:
+        for entry in clean_ledger:
             value = str(entry.get("value") or "").strip().casefold()
             try:
                 score = float(entry.get("score"))
@@ -140,7 +153,7 @@ class ConscienceAuditor:
                 description = band.get("descriptor") or band.get("criteria") or band.get("description")
                 if description:
                     entry["assessment_explanation"] = str(description)
-        return ledger
+        return clean_ledger
 
     async def evaluate(
         self,
@@ -164,52 +177,51 @@ class ConscienceAuditor:
         final_output = _trunc(final_output, 12000)
 
         prompt_template = self.prompt_config.get("prompt_template")
-        if not prompt_template:
+        if not prompt_template or not self.values:
             return []
 
         worldview = self.profile.get("worldview", "")
         if "{retrieved_context}" in worldview:
-            worldview = worldview.format(
-                retrieved_context=retrieved_context if retrieved_context else "[NO DOCUMENTS FOUND]"
+            worldview = worldview.replace(
+                "{retrieved_context}",
+                retrieved_context if retrieved_context else "[NO DOCUMENTS FOUND]",
             )
 
         worldview_injection = ""
         if worldview:
             template = self.prompt_config.get("worldview_template", "")
-            if template: worldview_injection = template.format(worldview=worldview)
+            if template:
+                worldview_injection = template.replace("{worldview}", worldview)
 
         rubrics = []
         for v in self.values:
-            if "rubric" in v:
-                rub = v["rubric"]
+            if not isinstance(v, dict) or "rubric" not in v:
+                continue
+            val_name = v.get("value") or v.get("name")
+            if not val_name:
+                continue
+            rub = v["rubric"]
+            if isinstance(rub, dict):
+                desc = rub.get("description", "")
+                guide = rub.get("scoring_guide", [])
+            elif isinstance(rub, list):
+                desc = v.get("description", "")
+                guide = rub
+            else:
+                desc = ""
+                guide = []
 
-
-                if isinstance(rub, dict):
-                     desc = rub.get("description", "")
-                     guide = rub.get("scoring_guide", [])
-                elif isinstance(rub, list):
-                     desc = v.get("description", "")
-                     guide = rub
-                else:
-                     desc = ""
-                     guide = []
-
-                rubrics.append({
-                    "value": v["value"],
-                    "description": desc,
-                    "scoring_guide": guide,
-                })
-
-
-        if not self.values:
-            return []
+            rubrics.append({
+                "value": val_name,
+                "description": desc,
+                "scoring_guide": guide,
+            })
 
         rubrics_str = json.dumps(rubrics, indent=2)
 
         sys_prompt = (
-            prompt_template.format(
-                worldview_injection=worldview_injection,
-                rubrics_str=rubrics_str
+            prompt_template.replace("{worldview_injection}", worldview_injection).replace(
+                "{rubrics_str}", rubrics_str
             )
             + CONFIDENCE_CALIBRATION_INSTRUCTION
             + (RECENT_HISTORY_INSTRUCTION if recent_history else "")
