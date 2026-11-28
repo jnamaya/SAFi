@@ -1,5 +1,7 @@
 from __future__ import annotations
 import json
+import logging
+import re
 import time
 import threading
 from contextvars import ContextVar
@@ -8,6 +10,9 @@ from typing import FrozenSet, List, Optional
 
 from .model_routing import (PROVIDER_METADATA, configured_providers, detect_provider,
                             effective_configured_providers)
+
+logger = logging.getLogger(__name__)
+_VALID_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 LOCAL_CATALOGUE_PATH = "/etc/safi/local-models.json"
 
@@ -42,8 +47,9 @@ def get_org_allowlist(org_id) -> Optional[FrozenSet[str]]:
     try:
         from ...persistence import database as db
         raw = db.get_org_provider_config(org_id).get("allowlist")
-    except Exception:
-        raw = None
+    except Exception as exc:
+        logger.error("Failed to load provider allowlist for org %s — failing closed: %s", org_id, exc)
+        return frozenset()
     allow = None if raw is None else frozenset(p for p in raw if p in PROVIDER_METADATA)
     with _cache_lock:
         _cache[org_id] = (allow, now)
@@ -270,7 +276,7 @@ async def ensure_local_model(target_alias: str, catalogue_path: str | None = Non
         return True
 
     model_id = get_model_id_for_alias(target_alias, catalogue_path)
-    if not model_id:
+    if not model_id or not _VALID_MODEL_ID_RE.fullmatch(str(model_id)):
         return False
 
     def _activate():

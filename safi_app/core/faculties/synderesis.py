@@ -29,6 +29,8 @@ def _normalize_weights(values: List[Dict[str, Any]], target_sum: float = 1.0) ->
     for value in normalized:
         if "weight" not in value:
             value["weight"] = 1.0
+        elif float(value.get("weight", 0)) < 0:
+            value["weight"] = 0.0
     current_sum = sum(float(value.get("weight", 0)) for value in normalized)
     if current_sum <= 0:
         share = target_sum / len(normalized)

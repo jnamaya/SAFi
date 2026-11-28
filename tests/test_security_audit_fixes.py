@@ -160,3 +160,71 @@ def test_compose_and_entrypoint_hardening():
     entry = pathlib.Path("docker-entrypoint.sh").read_text(encoding="utf-8")
     assert "<<'EOF'" in entry
     assert 'password="${DB_PASSWORD}"' not in entry
+
+
+def test_provider_allowlist_fails_closed_on_db_error_and_does_not_cache(monkeypatch):
+    from safi_app.core.services import provider_governance as pg
+    from safi_app.persistence import database as db
+
+    pg.invalidate_org("org-db-err")
+
+    def _boom(_org_id):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(db, "get_org_provider_config", _boom)
+    allow = pg.get_org_allowlist("org-db-err")
+    assert allow == frozenset()
+    assert "org-db-err" not in pg._cache
+
+    pg.activate_org("org-db-err", allowlist=allow)
+    with pytest.raises(pg.ProviderNotAllowedError):
+        pg.assert_provider_allowed("openai", "test")
+    pg.activate_org(None)
+
+
+def test_bot_endpoint_blocks_interactive_user_impersonation(monkeypatch):
+    from safi_app.api import conversations as conv_mod
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    app.register_blueprint(conv_mod.conversations_bp, url_prefix="/api")
+
+    monkeypatch.setattr(conv_mod.db, "get_policy_id_by_api_key", lambda _k: "pol-1")
+    monkeypatch.setattr(conv_mod.db, "get_policy", lambda _p: {"id": "pol-1", "org_id": "org-1"})
+    monkeypatch.setattr(
+        conv_mod.db,
+        "get_user_details",
+        lambda _u: {"id": "real-user", "email": "alice@company.com", "org_id": "org-1", "role": "admin"},
+    )
+
+    client = app.test_client()
+    resp = client.post(
+        "/api/bot/process_prompt",
+        headers={"X-API-KEY": "sk-safi-test"},
+        json={"user_id": "real-user", "message": "hi", "conversation_id": "conv-1"},
+    )
+    assert resp.status_code == 403
+
+
+def test_synderesis_clamps_negative_weights():
+    from safi_app.core.faculties.synderesis import _normalize_weights
+
+    res = _normalize_weights([
+        {"value": "a", "weight": -2.0},
+        {"value": "b", "weight": 1.0},
+    ])
+    assert res[0]["weight"] == 0.0
+    assert res[1]["weight"] == 1.0
+
+
+def test_tcb_unverifiable_counts_as_pin_mismatch(monkeypatch, caplog):
+    from safi_app.core import integrity
+
+    monkeypatch.setenv("SAFI_EXPECTED_FINGERPRINT", "a" * 64)
+    monkeypatch.setenv("SAFI_ENFORCE_INTEGRITY", "strict")
+    with caplog.at_level("ERROR"):
+        with pytest.raises(RuntimeError):
+            integrity.enforce_at_boot(
+                status={"state": "unverifiable", "intact": False, "fingerprint": None, "expected_fingerprint": None, "modified": [], "missing": [], "findings": ["err"]}
+            )
+    assert "TCB FINGERPRINT PIN MISMATCH" in caplog.text

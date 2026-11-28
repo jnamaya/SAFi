@@ -246,8 +246,16 @@ async def bot_process_prompt_endpoint():
     conversation_id = conversation_id.strip()
 
     try:
+        policy_org_id = (db.get_policy(policy_id) or {}).get('org_id')
         user_details = db.get_user_details(user_id)
-        if not user_details:
+        if user_details:
+            existing_email = (user_details.get("email") or "").lower()
+            bot_suffix = f"@{Config.BOT_EMAIL_DOMAIN}".lower()
+            if not existing_email.endswith(bot_suffix):
+                return jsonify({"error": "Forbidden: bot endpoint cannot impersonate interactive user accounts."}), 403
+            if policy_org_id and user_details.get("org_id") and str(user_details.get("org_id")) != str(policy_org_id):
+                return jsonify({"error": "Forbidden: bot user does not belong to this policy's organization."}), 403
+        else:
             db.upsert_user({
                 "sub": user_id,
                 "id": user_id,
