@@ -1,13 +1,13 @@
 import * as api from '../../core/api.js';
 import * as ui from '../ui.js';
 
-import { renderDefinitionStep, validateDefinitionStep }       from './ui-policy-wizard-step1.js?v=20261117.1';
-import { renderConstitutionStep, validateConstitutionStep }   from './ui-policy-wizard-step2.js?v=20260928.1';
-import { renderScopeStep, validateScopeStep }                 from './ui-policy-wizard-step3.js?v=20260928.1';
-import { renderValuesStep, validateValuesStep }               from './ui-policy-wizard-step4.js?v=20260928.1';
+import { renderDefinitionStep, validateDefinitionStep }       from './ui-policy-wizard-step1.js?v=20261128.1';
+import { renderConstitutionStep, validateConstitutionStep }   from './ui-policy-wizard-step2.js?v=20261128.1';
+import { renderScopeStep, validateScopeStep }                 from './ui-policy-wizard-step3.js?v=20261128.1';
+import { renderValuesStep, validateValuesStep }               from './ui-policy-wizard-step4.js?v=20261128.1';
 import { renderWillStep, validateWillStep }                   from './ui-policy-wizard-step5.js?v=20261117.3';
 import { renderGovernanceStep, validateGovernanceStep }       from './ui-policy-wizard-governance.js?v=20260928.1';
-import { renderSuccessStep }                                  from './ui-policy-wizard-success.js?v=20260928.1';
+import { renderSuccessStep }                                  from './ui-policy-wizard-success.js?v=20261128.1';
 
 let currentStep = 1;
 const TOTAL_STEPS = 6;
@@ -62,7 +62,8 @@ export function openPolicyWizard(existingPolicy = null) {
             if (draft.timestamp && Date.now() - draft.timestamp < 86400000) {
                 if (confirm("Found an unsaved policy draft. Would you like to restore it?")) {
                     policyData = { ...getInitialState(), ...draft.data };
-                    currentStep = draft.step || 1;
+                    delete policyData.policy_id;
+                    currentStep = Math.min(Math.max(draft.step || 1, 1), TOTAL_STEPS);
                     useDraft = true;
                 } else {
                     localStorage.removeItem(STORAGE_KEY);
@@ -109,7 +110,7 @@ export function closeWizard(skipReload = false) {
     if (prevTabId) {
         const prevTab = document.getElementById(prevTabId);
         if (prevTab) prevTab.classList.remove('hidden');
-        document.body.removeAttribute('data-pwPreviousTab');
+        document.body.removeAttribute('data-pw-previous-tab');
     } else {
         const govTab = document.getElementById('tab-governance');
         if (govTab) govTab.classList.remove('hidden');
@@ -196,6 +197,7 @@ function cleanWorldview(wv) {
 
 function saveDraft() {
     if (generatedCredentials) return;
+    if (policyData.policy_id) return;
     const draft = { data: policyData, step: currentStep, timestamp: Date.now() };
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(draft)); } catch (e) { }
 }

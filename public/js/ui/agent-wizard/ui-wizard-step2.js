@@ -62,18 +62,23 @@ async function renderTools(agentData, governance) {
             filter = new Set(allow);
         }
         if (filter !== null) {
-            agentData.tools = agentData.tools.filter(t => filter.has(t));
+            const removedTools = (agentData.tools || []).filter(t => !filter.has(t));
+            agentData.tools = (agentData.tools || []).filter(t => filter.has(t));
 
             const note = document.getElementById('wiz-policy-note');
             const noteText = document.getElementById('wiz-policy-note-text');
             note.classList.remove('hidden');
 
+            const removedNotice = removedTools.length
+                ? `<br><strong>Note:</strong> Removed ${removedTools.length} previously selected tool${removedTools.length === 1 ? '' : 's'} (${escapeHtml(removedTools.join(', '))}) not permitted by this policy.`
+                : '';
+
             if (filter.size === 0) {
-                noteText.innerHTML = "This agent's governing policy authorizes <strong>no tools</strong>. It will run without tool access. Edit the policy's Tools &amp; Controls step to authorize tools.";
+                noteText.innerHTML = `This agent's governing policy authorizes <strong>no tools</strong>. It will run without tool access. Edit the policy's Tools &amp; Controls step to authorize tools.${removedNotice}`;
                 loader.classList.add('hidden');
                 return;
             }
-            noteText.innerHTML = "Only tools authorized by this agent's governing policy are shown. Edit the policy to change what's available here.";
+            noteText.innerHTML = `Only tools authorized by this agent's governing policy are shown. Edit the policy to change what's available here.${removedNotice}`;
         }
 
         loader.classList.add('hidden');
@@ -118,11 +123,15 @@ async function renderKnowledgeBasePicker(agentData, governance) {
         if (agentData.rag_knowledge_base &&
             !permitted.has(agentData.rag_knowledge_base)) {
             agentData.rag_knowledge_base = "";
+            agentData._kbName = "";
+            ui.showToast("Cleared previously selected knowledge base because it is not authorized by the governing policy.", "warning");
         }
     }
 
     const current = agentData.rag_knowledge_base || '';
-    const isBuiltIn = current && !bases.some(kb => kb.id === current);
+    const matchedKb = bases.find(kb => kb.id === current);
+    agentData._kbName = matchedKb ? matchedKb.name : current;
+    const isBuiltIn = current && !matchedKb;
 
     if (Array.isArray(allowed) && allowed.length === 0) {
         el.innerHTML = `

@@ -1,4 +1,5 @@
 import * as ui from './../ui.js';
+import { escapeHtml } from '../../core/utils.js';
 
 export function renderDefinitionStep(container, policyData) {
     container.innerHTML = `
@@ -10,19 +11,19 @@ export function renderDefinitionStep(container, policyData) {
                 <div class="space-y-4">
                     <div>
                         <label class="block text-sm font-bold mb-2 text-gray-700 dark:text-gray-300">Policy Name <span class="text-red-500">*</span></label>
-                        <input type="text" id="pw-name" class="w-full p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. HR Policy, Finance Policy, Customer Service" value="${policyData.name}">
+                        <input type="text" id="pw-name" class="w-full p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. HR Policy, Finance Policy, Customer Service" value="${escapeHtml(policyData.name || '')}">
                     </div>
 
                     <div>
                         <label class="block text-sm font-bold mb-2 text-gray-700 dark:text-gray-300">Business Unit / Department</label>
-                        <input type="text" id="pw-business-unit" class="w-full p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. Human Resources, Finance, Customer Success" value="${policyData.business_unit || ''}">
+                        <input type="text" id="pw-business-unit" class="w-full p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. Human Resources, Finance, Customer Success" value="${escapeHtml(policyData.business_unit || '')}">
                         <p class="text-xs text-gray-400 mt-1">The team or department this policy governs.</p>
                     </div>
 
                     <div>
                         <label class="block text-sm font-bold mb-2 text-gray-700 dark:text-gray-300">Description</label>
                         <p class="text-xs text-gray-400 mb-2">What is this policy for? Give the AI enough context to generate relevant standards and rules.</p>
-                        <textarea id="pw-context" class="w-full h-28 p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. This policy governs the HR agent that helps employees navigate benefits, policies, and workplace procedures...">${policyData.context}</textarea>
+                        <textarea id="pw-context" class="w-full h-28 p-3 rounded-lg border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-green-500" placeholder="e.g. This policy governs the HR agent that helps employees navigate benefits, policies, and workplace procedures...">${escapeHtml(policyData.context || '')}</textarea>
                         <div class="mt-2 flex items-start gap-2 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
                             <svg class="w-4 h-4 text-green-600 dark:text-green-400 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
                             <p class="text-xs text-green-800 dark:text-green-300"><strong>Tip:</strong> Already have written guidelines for this team? Paste them here — the AI will use them to draft the purpose, standards, and rules in the next steps.</p>

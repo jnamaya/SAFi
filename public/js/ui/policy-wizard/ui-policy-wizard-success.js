@@ -42,7 +42,7 @@ export function renderSuccessStep(container, policyData, generatedCredentials) {
                 <div>
                     <label class="block text-xs uppercase text-gray-400 font-bold mb-1">API Key</label>
                     <div class="flex gap-2">
-                        <code id="display-api-key" class="flex-1 p-3 bg-white dark:bg-black rounded border border-gray-200 dark:border-neutral-700 font-mono text-sm text-green-600 font-bold truncate">${api_key}</code>
+                        <code id="display-api-key" class="flex-1 p-3 bg-white dark:bg-black rounded border border-gray-200 dark:border-neutral-700 font-mono text-sm text-green-600 font-bold truncate">${escapeHtml(api_key)}</code>
                         <button id="btn-copy-key" class="px-3 bg-gray-200 hover:bg-gray-300 dark:bg-neutral-700 dark:hover:bg-neutral-600 rounded text-black dark:text-white font-bold transition-colors">Copy</button>
                         <button id="btn-rotate-key" class="px-3 bg-red-100 hover:bg-red-200 text-red-700 rounded font-bold transition-colors text-xs" title="Generate a new key (Old one stops working)">Rotate</button>
                     </div>
@@ -283,7 +283,7 @@ if __name__ == "__main__":
     const rotateBtn = document.getElementById('btn-rotate-key');
     if (rotateBtn) {
         rotateBtn.addEventListener('click', async () => {
-            if (!confirm("Are you sure? This will invalidate the old key immediatley. Any running bots will stop working until updated.")) return;
+            if (!confirm("Are you sure? This will invalidate the old key immediately. Any running bots will stop working until updated.")) return;
 
             rotateBtn.disabled = true;
             rotateBtn.innerText = "Generating...";

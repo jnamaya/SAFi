@@ -2,6 +2,11 @@ import { escapeHtml } from '../../core/utils.js';
 
 export function renderReviewStep(container, agentData) {
     const hasRAG = !!agentData.rag_knowledge_base;
+    const kbLabel = hasRAG ? escapeHtml(agentData._kbName || agentData.rag_knowledge_base) : 'None';
+    const toolsList = Array.isArray(agentData.tools) ? agentData.tools : [];
+    const toolsLabel = toolsList.length
+        ? `${toolsList.length} (${escapeHtml(toolsList.join(', '))})`
+        : 'None';
     const hasPolicy = !!(agentData.policy_id && agentData.policy_id !== 'standalone');
     const policyLabel = escapeHtml(hasPolicy ? (agentData._policyData?.name || agentData.policy_id) : 'None (Charter only)');
     const maxTurns = agentData.max_agent_turns || 'Default';
@@ -37,9 +42,13 @@ export function renderReviewStep(container, agentData) {
                         <span>Governing Policy</span>
                         <span class="font-mono font-bold ${hasPolicy ? 'text-green-600' : 'text-gray-400'}">${policyLabel}</span>
                     </li>
-                    <li class="flex justify-between">
-                        <span>Knowledge Base</span>
-                        <span class="font-mono font-bold ${hasRAG ? 'text-green-600' : 'text-gray-400'}">${hasRAG ? 'Active' : 'None'}</span>
+                    <li class="flex justify-between gap-4">
+                        <span class="shrink-0">Authorized Tools</span>
+                        <span class="font-mono font-bold text-right truncate ${toolsList.length ? 'text-green-600' : 'text-gray-400'}">${toolsLabel}</span>
+                    </li>
+                    <li class="flex justify-between gap-4">
+                        <span class="shrink-0">Knowledge Base</span>
+                        <span class="font-mono font-bold text-right truncate ${hasRAG ? 'text-green-600' : 'text-gray-400'}">${kbLabel}</span>
                     </li>
                     <li class="flex justify-between">
                         <span>Max Tool Turns</span>

@@ -19,6 +19,8 @@ import {
 
 let currentStep = 1;
 const TOTAL_STEPS = 5;
+let _renderToken = 0;
+let _initialSnapshot = "";
 
 const DEFAULT_WILL_RULES = () => ({
     structural_requirements: {
@@ -29,26 +31,40 @@ const DEFAULT_WILL_RULES = () => ({
     early_prompt_blacklist: []
 });
 
-export let agentData = {
-    key: "",
-    name: "",
-    description: "",
-    avatar: "",
-    instructions: "",
-    style: "",
-    values: [],
-    policy_id: "standalone",
-    is_update_mode: false,
-    visibility: "private",
-    grants: [],
-    shared_groups: [],
-    rag_knowledge_base: "",
-    rag_format_string: "",
-    tools: [],
-    will_rules: DEFAULT_WILL_RULES(),
-    history_turns: null,
-    history_max_chars: null
-};
+function defaultAgentData() {
+    return {
+        key: "",
+        name: "",
+        description: "",
+        avatar: "",
+        instructions: "",
+        style: "",
+        values: [],
+        policy_id: "standalone",
+        is_update_mode: false,
+        visibility: "private",
+        grants: [],
+        shared_groups: [],
+        rag_knowledge_base: "",
+        rag_format_string: "",
+        tools: [],
+        scope_statement: "",
+        will_rules: DEFAULT_WILL_RULES(),
+        max_agent_turns: null,
+        track_work_context: true,
+        history_turns: null,
+        history_max_chars: null
+    };
+}
+
+function serializeAgentState(data) {
+    const clean = Object.fromEntries(
+        Object.entries(data || {}).filter(([k]) => !k.startsWith('_'))
+    );
+    return JSON.stringify(clean);
+}
+
+export let agentData = defaultAgentData();
 
 export function openAgentWizard(existingAgent = null) {
     currentStep = 1;
@@ -56,8 +72,9 @@ export function openAgentWizard(existingAgent = null) {
     if (existingAgent) {
         const isUpdate = !!existingAgent.key;
         agentData = {
+            ...defaultAgentData(),
             key: existingAgent.key || "",
-            name: existingAgent.name,
+            name: existingAgent.name || "",
             description: existingAgent.description || "",
             avatar: existingAgent.avatar || "",
             instructions: (existingAgent.worldview || "").replace("--- Organizational Policy ---\n", "").split("--- SPECIFIC ROLE ---\n").pop() || "",
@@ -65,12 +82,12 @@ export function openAgentWizard(existingAgent = null) {
             values: existingAgent.values || [],
             policy_id: existingAgent.policy_id || "standalone",
             visibility: existingAgent.visibility || "private",
-            grants: existingAgent.grants || [],
-            shared_groups: existingAgent.shared_groups || [],
+            grants: existingAgent.grants ? [...existingAgent.grants] : [],
+            shared_groups: existingAgent.shared_groups ? [...existingAgent.shared_groups] : [],
             is_update_mode: isUpdate,
             rag_knowledge_base: existingAgent.rag_knowledge_base || "",
             rag_format_string: existingAgent.rag_format_string || "",
-            tools: existingAgent.tools || [],
+            tools: existingAgent.tools ? [...existingAgent.tools] : [],
             scope_statement: existingAgent.scope_statement || "",
             will_rules: (existingAgent.will_rules && !Array.isArray(existingAgent.will_rules))
                 ? existingAgent.will_rules
@@ -84,30 +101,9 @@ export function openAgentWizard(existingAgent = null) {
             agentData.instructions = existingAgent.worldview;
         }
     } else {
-        agentData = {
-            key: "",
-            name: "",
-            description: "",
-            avatar: "",
-            instructions: "",
-            style: "",
-            values: [],
-            policy_id: "standalone",
-            visibility: "private",
-            grants: [],
-            shared_groups: [],
-            is_update_mode: false,
-            rag_knowledge_base: "",
-            rag_format_string: "",
-            tools: [],
-            scope_statement: "",
-            will_rules: DEFAULT_WILL_RULES(),
-            max_agent_turns: null,
-            track_work_context: true,
-            history_turns: null,
-            history_max_chars: null
-        };
+        agentData = defaultAgentData();
     }
+    _initialSnapshot = serializeAgentState(agentData);
 
     ensureWizardInlineExists();
 
@@ -195,7 +191,14 @@ function ensureWizardInlineExists() {
     `;
     container.innerHTML = html;
 
-    document.getElementById('close-wizard-btn').addEventListener('click', closeWizard);
+    document.getElementById('close-wizard-btn').addEventListener('click', () => {
+        if (_initialSnapshot && serializeAgentState(agentData) !== _initialSnapshot) {
+            if (!window.confirm("Discard unsaved changes to this agent?")) {
+                return;
+            }
+        }
+        closeWizard();
+    });
     document.getElementById('wizard-back-btn').addEventListener('click', prevStep);
     document.getElementById('wizard-next-btn').addEventListener('click', nextStep);
     document.getElementById('wizard-save-btn').addEventListener('click', () => {
@@ -232,26 +235,31 @@ function updateProgress() {
 }
 
 async function renderStep(step) {
+    const myToken = ++_renderToken;
     updateProgress();
     const container = document.getElementById('wizard-content');
     container.innerHTML = '';
 
     try {
         switch (step) {
-            case 1: renderIdentityStep(container, agentData); break;
-            case 2: renderToolsStep(container, agentData); break;
+            case 1: await renderIdentityStep(container, agentData); break;
+            case 2: await renderToolsStep(container, agentData); break;
             case 3: renderIntellectStep(container, agentData); break;
             case 4: renderSafetyStep(container, agentData); break;
             case 5:
                 if (!agentData.is_update_mode && agentData.name) {
-                    agentData.key = await generateAgentKey(agentData.name);
+                    const generatedKey = await generateAgentKey(agentData.name);
+                    if (myToken !== _renderToken) return;
+                    agentData.key = generatedKey;
                 }
                 renderReviewStep(container, agentData);
                 break;
         }
     } catch (e) {
         console.error("Render Step Failed", e);
-        container.innerHTML = `<div class="text-red-500">Error rendering step ${step}: ${e.message}</div>`;
+        if (myToken === _renderToken) {
+            container.innerHTML = `<div class="text-red-500">Error rendering step ${step}: ${e.message}</div>`;
+        }
     }
 }
 
@@ -270,7 +278,15 @@ async function generateAgentKey(name) {
         }
     } catch (e) { console.warn("Naming fetch failed", e); }
 
-    const nameSlug = name.toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+    const normalized = String(name || "")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim()
+        .replace(/\s+/g, "_")
+        .replace(/[^a-z0-9_]/g, "")
+        .replace(/^_+|_+$/g, "");
+    const nameSlug = normalized || `agent_${Math.random().toString(36).substring(2, 6)}`;
     return `${prefix}_${nameSlug}`;
 }
 
@@ -310,7 +326,7 @@ async function finishWizard(btn = null) {
     btn.disabled = true;
 
     try {
-        if (!agentData.key && agentData.name) {
+        if (!agentData.is_update_mode && agentData.name) {
             agentData.key = await generateAgentKey(agentData.name);
         }
 
@@ -321,7 +337,7 @@ async function finishWizard(btn = null) {
 
         const res = await api.saveAgent(payload);
 
-        if (res === 'QUEUED' || res.ok) {
+        if (res && (res === 'QUEUED' || res.ok)) {
             const pending = (res && Array.isArray(res.tools_pending_approval)) ? res.tools_pending_approval : [];
             if (pending.length) {
                 ui.showToast(`Saved. ${pending.length} tool grant${pending.length === 1 ? '' : 's'} (${pending.join(', ')}) awaits approval by an admin or auditor.`, 'warning', 6000);

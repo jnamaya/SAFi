@@ -1,6 +1,6 @@
 import * as ui from '../ui.js';
 import * as api from '../../core/api.js';
-import { openPolicyWizard } from '../ui-policy-wizard.js';
+import { openPolicyWizard } from '../ui-policy-wizard.js?v=20261128.1';
 import { renderProfileDetailsModal } from './ui-settings-agents.js';
 import { escapeHtml, formatRelativeTime } from '../../core/utils.js';
 

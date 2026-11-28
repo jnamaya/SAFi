@@ -153,7 +153,13 @@ async function loadPolicies(agentData) {
                 select.appendChild(opt);
             });
 
-            select.value = agentData.policy_id || "standalone";
+            const desiredPolicy = agentData.policy_id || "standalone";
+            select.value = desiredPolicy;
+            if (select.value !== desiredPolicy) {
+                select.value = "standalone";
+                agentData.policy_id = "standalone";
+                ui.showToast("The previously attached policy was not found and has been reset to Charter only.", "warning");
+            }
 
             select.addEventListener('change', () => {
                 agentData.policy_id = select.value;
@@ -284,7 +290,7 @@ async function loadAccessControl(agentData) {
                         <span class="font-medium text-gray-800 dark:text-neutral-200 truncate">${escapeHtml(label)}</span>
                         <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-neutral-700 text-gray-500 uppercase">${isGroup ? 'Group' : 'User'}</span>
                     </div>
-                    <button type="button" data-remove-grant="${escapeHtml(g.grantee_type)}:${escapeHtml(g.grantee_id)}" class="text-red-500 hover:text-red-700 hover:underline font-semibold ml-2 flex-shrink-0">Remove</button>
+                    <button type="button" data-grant-type="${escapeHtml(g.grantee_type)}" data-grant-id="${escapeHtml(g.grantee_id)}" class="text-red-500 hover:text-red-700 hover:underline font-semibold ml-2 flex-shrink-0">Remove</button>
                 </div>
             `;
         }).join('');
@@ -300,10 +306,11 @@ async function loadAccessControl(agentData) {
             ${grantRows}
         `;
 
-        granteesList.querySelectorAll('[data-remove-grant]').forEach(btn => {
+        granteesList.querySelectorAll('[data-grant-type]').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
-                const [gtype, gid] = btn.getAttribute('data-remove-grant').split(':');
+                const gtype = btn.getAttribute('data-grant-type');
+                const gid = btn.getAttribute('data-grant-id');
                 agentData.grants = (agentData.grants || []).filter(g => !(g.grantee_type === gtype && g.grantee_id === gid));
                 agentData.shared_groups = (agentData.grants || []).filter(g => g.grantee_type === 'group').map(g => g.grantee_id);
                 renderAclUI();
@@ -313,7 +320,10 @@ async function loadAccessControl(agentData) {
 
     select.addEventListener('change', () => {
         if (!select.value) return;
-        const [granteeType, granteeId] = select.value.split(':');
+        const sepIdx = select.value.indexOf(':');
+        if (sepIdx === -1) return;
+        const granteeType = select.value.substring(0, sepIdx);
+        const granteeId = select.value.substring(sepIdx + 1);
         agentData.grants = agentData.grants || [];
         if (!agentData.grants.some(g => g.grantee_type === granteeType && g.grantee_id === granteeId)) {
             let label = granteeId;
@@ -338,9 +348,11 @@ async function loadAccessControl(agentData) {
 }
 
 export function validateIdentityStep(agentData) {
-    const name = document.getElementById('wiz-name')?.value;
+    const nameInput = document.getElementById('wiz-name');
+    const name = nameInput?.value;
     if (!name || !name.trim()) {
-        alert("Agent Name is required");
+        ui.showToast("Agent Name is required.", "error");
+        nameInput?.focus();
         return false;
     }
     if (isUngoverned(agentData)) {

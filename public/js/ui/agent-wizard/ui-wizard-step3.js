@@ -103,7 +103,8 @@ function attachAiHandlers(agentData) {
 
 export function validateIntellectStep(agentData) {
     if (!agentData.instructions || !agentData.instructions.trim()) {
-        alert("System instructions are required.");
+        ui.showToast("System instructions are required.", "error");
+        document.getElementById('wiz-instructions')?.focus();
         return false;
     }
     return true;
