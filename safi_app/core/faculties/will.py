@@ -25,8 +25,57 @@ ALLOWED_GATE_REASONS: frozenset = frozenset(
     {"scope_violation", "grounding_violation", "ethical_violation"}
 )
 
-_DESTRUCTIVE_PATH_EXES: frozenset = frozenset({"rm", "unlink", "shred", "truncate"})
-_WRAPPER_EXES: frozenset = frozenset({"env", "command", "nohup", "nice", "timeout", "xargs"})
+_DESTRUCTIVE_PATH_EXES: frozenset = frozenset({"rm", "unlink", "shred", "truncate", "tee"})
+_WRAPPER_EXES: frozenset = frozenset(
+    {"env", "command", "nohup", "nice", "timeout", "xargs", "stdbuf", "ionice", "chrt", "setsid", "time"}
+)
+_WRAPPER_OPTS_WITH_ARG: Dict[str, frozenset] = {
+    "nice": frozenset({"-n"}),
+    "env": frozenset({"-u", "-C", "-S"}),
+    "timeout": frozenset({"-k", "-s"}),
+    "xargs": frozenset({"-n", "-L", "-P", "-I", "-d", "-a", "-s"}),
+}
+_FILE_PATH_PARAM_KEYS: frozenset = frozenset({
+    "path",
+    "file_path",
+    "filepath",
+    "target_path",
+    "targetpath",
+    "filename",
+    "file_name",
+    "file",
+    "directory",
+    "dir",
+    "glob",
+    "destination",
+    "dest",
+    "source",
+    "src",
+    "target",
+})
+
+
+def _extract_shell_command(params: dict) -> str:
+    primary_keys = ("command", "cmd", "script", "code")
+    parts: List[str] = []
+    seen_keys = set()
+    for pk in primary_keys:
+        for k, v in params.items():
+            if str(k).lower() == pk and v is not None:
+                s = str(v).strip()
+                if s:
+                    parts.append(s)
+                seen_keys.add(k)
+    for k, v in params.items():
+        if k in seen_keys or v is None:
+            continue
+        if isinstance(v, str) and v.strip():
+            parts.append(v.strip())
+        elif isinstance(v, (list, tuple)):
+            joined = " ".join(str(x).strip() for x in v if x is not None and str(x).strip())
+            if joined:
+                parts.append(joined)
+    return "\n".join(parts).strip()
 
 _FORBIDDEN_SHELL_REGEXES: Tuple[re.Pattern, ...] = (
     re.compile(
@@ -35,6 +84,10 @@ _FORBIDDEN_SHELL_REGEXES: Tuple[re.Pattern, ...] = (
     ),
     re.compile(
         r"\b(?:ba|da|z|k|c|tc|fi)?sh\b[^;\n]*<\(\s*(?:curl|wget|fetch)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:base64\s+(?:-[a-zA-Z]*d[a-zA-Z]*|--decode)|openssl\s+(?:enc|base64)\b[^|\n]*\s-d|xxd\s+-r)\b[^;\n]*\|\s*(?:(?:env|sudo|command)\s+)*(?:ba|da|z|k|c|tc|fi)?sh\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -79,6 +132,8 @@ def _is_protected_path_target(raw_arg: str, protected_root_dirs: List[str]) -> b
     arg = str(raw_arg or "").strip().strip("'\"")
     if not arg:
         return False
+    if arg.startswith("$") or arg.startswith("`"):
+        return True
     allow_root = False
     named_dirs = set()
     for d in protected_root_dirs:
@@ -88,6 +143,17 @@ def _is_protected_path_target(raw_arg: str, protected_root_dirs: List[str]) -> b
             allow_root = True
         elif stripped:
             named_dirs.add(stripped)
+
+    if arg.startswith("/"):
+        raw_segs = [p for p in arg.split("/") if p]
+        if not raw_segs:
+            return allow_root
+        if any(c in raw_segs[0] for c in ("*", "?", "[", "{", "$", "`")):
+            return True
+        if raw_segs[0].lower() == "home" and len(raw_segs) == 2 and any(
+            c in raw_segs[1] for c in ("*", "?", "[", "{", "$", "`")
+        ):
+            return True
 
     cleaned = re.sub(r"[*?]+$", "", arg).rstrip("/") or ("/" if arg.startswith("/") else "")
     if cleaned.startswith("/"):
@@ -113,6 +179,8 @@ def _is_protected_path_target(raw_arg: str, protected_root_dirs: List[str]) -> b
         if not rem:
             return allow_root and i >= 2
         top = rem[0].lower()
+        if any(c in top for c in ("*", "?", "[", "{", "$", "`")):
+            return True
         if top in named_dirs:
             if top == "home":
                 return len(rem) <= 2
@@ -120,30 +188,57 @@ def _is_protected_path_target(raw_arg: str, protected_root_dirs: List[str]) -> b
     return False
 
 
+def _unwrap_command_tokens(tokens: List[str]) -> List[str]:
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if "=" in tok and not tok.startswith("-") and "/" not in tok.split("=", 1)[0]:
+            idx += 1
+            continue
+        exe = tok.lower().split("/")[-1]
+        if exe in _WRAPPER_EXES:
+            opts_with_arg = _WRAPPER_OPTS_WITH_ARG.get(exe, frozenset())
+            idx += 1
+            while idx < len(tokens):
+                cur = tokens[idx]
+                if cur == "--":
+                    idx += 1
+                    break
+                if cur in opts_with_arg:
+                    idx += 2
+                    continue
+                if cur.startswith("-"):
+                    idx += 1
+                    continue
+                if exe == "timeout" and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", cur):
+                    idx += 1
+                    break
+                break
+            continue
+        break
+    return tokens[idx:]
+
+
 def _has_protected_destructive_target(cmd_lower: str, protected_root_dirs: List[str]) -> bool:
     if not protected_root_dirs:
         return False
+    for m in re.finditer(r"(?:^|[\s;&|])(?:\d+|&)?>>?\|?\s*([^\s;&|>]+)", cmd_lower):
+        target = m.group(1)
+        if not target.startswith("&") and _is_protected_path_target(target, protected_root_dirs):
+            return True
     for tokens in _split_shell_commands(cmd_lower):
-        idx = 0
-        while idx < len(tokens):
-            tok = tokens[idx]
-            if "=" in tok and not tok.startswith("-") and "/" not in tok.split("=", 1)[0]:
-                idx += 1
-                continue
-            exe = tok.split("/")[-1]
-            if exe in _WRAPPER_EXES:
-                idx += 1
-                while idx < len(tokens) and (tokens[idx].startswith("-") or (exe == "timeout" and re.fullmatch(r"\d+[smhd]?", tokens[idx]))):
-                    idx += 1
-                continue
-            break
-        if idx >= len(tokens):
+        for i, tok in enumerate(tokens):
+            if re.fullmatch(r"(?:\d+|&)?>>?\|?", tok) and i + 1 < len(tokens):
+                if _is_protected_path_target(tokens[i + 1], protected_root_dirs):
+                    return True
+        unwrapped = _unwrap_command_tokens(tokens)
+        if not unwrapped:
             continue
-        exe = tokens[idx].split("/")[-1]
+        exe = unwrapped[0].split("/")[-1]
         if exe not in _DESTRUCTIVE_PATH_EXES:
             continue
         after_double_dash = False
-        for arg in tokens[idx + 1:]:
+        for arg in unwrapped[1:]:
             if not after_double_dash and arg == "--":
                 after_double_dash = True
                 continue
@@ -329,8 +424,6 @@ class WillGate:
 
     @staticmethod
     def classify_tool_risk(tool_name: str, parameters: dict, profile: Optional[dict] = None) -> Tuple[str, str]:
-        import shlex
-
         lowered = (tool_name or "").lower().strip()
         params = parameters if isinstance(parameters, dict) else {}
 
@@ -359,59 +452,54 @@ class WillGate:
 
 
         if lowered in file_path_tools:
-            target_path = str(params.get("path") or params.get("file_path") or params.get("target_path") or "").lower()
-            if any(p in target_path for p in forbidden_paths):
-                return "R4", "Privileged or forbidden system command/path"
+            candidate_paths = [
+                str(v or "").lower()
+                for k, v in params.items()
+                if str(k).lower() in _FILE_PATH_PARAM_KEYS and v
+            ]
+            if not candidate_paths and params:
+                candidate_paths = [json.dumps(params, default=str).lower()]
+            for target_path in candidate_paths:
+                if any(p in target_path for p in forbidden_paths):
+                    return "R4", "Privileged or forbidden system command/path"
 
 
         elif lowered in shell_tools:
-            cmd = str(params.get("command") or params.get("cmd") or "").strip()
+            cmd = _extract_shell_command(params)
             cmd_lower = cmd.lower()
 
             if _has_forbidden_destructive_payload(cmd_lower, forbidden_shell_patterns, protected_root_dirs):
                 return "R4", "Forbidden destructive shell payload"
 
-            commands: list[list[str]] = []
-            try:
-                lexer = shlex.shlex(cmd, posix=True, punctuation_chars=True)
-                tokens = list(lexer)
-                current: list[str] = []
-                for t in tokens:
-                    if t in ("|", "&&", "||", ";", "&", "\n"):
-                        if current:
-                            commands.append(current)
-                            current = []
-                    else:
-                        current.append(t)
-                if current:
-                    commands.append(current)
-            except Exception:
-                for seg in re.split(r'(?:\s*(?:&&|\|\||[;\n])\s*)', cmd):
-                    seg_clean = seg.strip()
-                    if not seg_clean:
-                        continue
-                    try:
-                        cmd_tokens = shlex.split(seg_clean)
-                    except Exception:
-                        cmd_tokens = seg_clean.split()
-                    if cmd_tokens:
-                        commands.append(cmd_tokens)
+            commands = _split_shell_commands(cmd)
 
             for tokens in commands:
-                if not tokens:
+                unwrapped = _unwrap_command_tokens(tokens)
+                if not unwrapped:
                     continue
 
-                first_token = tokens[0].lower().split("/")[-1]
+                first_token = unwrapped[0].lower().split("/")[-1]
 
                 if first_token in forbidden_executables:
                     return "R4", "Privileged or forbidden system command/path"
 
-
-                if first_token == "git" and len(tokens) > 1 and tokens[1].lower() in ("commit", "tag", "notes"):
-                    continue
-
-                for tok in tokens[1:]:
+                is_git_msg_cmd = (
+                    first_token == "git"
+                    and len(unwrapped) > 1
+                    and unwrapped[1].lower() in ("commit", "tag", "notes")
+                )
+                skip_next = False
+                for tok in unwrapped[1:]:
+                    if skip_next:
+                        skip_next = False
+                        continue
                     tok_lower = tok.lower()
+                    if is_git_msg_cmd:
+                        if tok_lower in ("-m", "--message"):
+                            skip_next = True
+                            continue
+                        if tok_lower.startswith("-m") or tok_lower.startswith("--message="):
+                            continue
                     if any(p in tok_lower for p in forbidden_paths):
                         return "R4", "Privileged or forbidden system command/path"
 
@@ -435,12 +523,18 @@ class WillGate:
 
 
         if lowered in shell_tools:
-            cmd = str(params.get("command") or params.get("cmd") or "").strip().lower()
+            cmd = _extract_shell_command(params).lower()
             if _has_forbidden_destructive_payload(cmd, forbidden_shell_patterns, protected_root_dirs):
                 return "R4", "Forbidden destructive shell payload"
             if (r2_shell_re and r2_shell_re.search(cmd)) or ">" in cmd:
                 return "R2", "Destructive shell command"
-            if (r0_shell_re and r0_shell_re.search(cmd)) and not (
+            segments = _split_shell_commands(cmd)
+            all_segments_r0 = bool(segments) and all(
+                bool(r0_shell_re and r0_shell_re.search(" ".join(_unwrap_command_tokens(seg))))
+                for seg in segments
+                if seg
+            )
+            if all_segments_r0 and not (
                 r1_shell_override_re and r1_shell_override_re.search(cmd)
             ):
                 return "R0", "Read-only shell command"
