@@ -426,7 +426,9 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "delete", "remove", "rm", "unlink",
     ],
     "shell_tools": [
-        "bash", "sh", "exec", "terminal", "command",
+        "bash", "sh", "zsh", "dash", "ksh",
+        "powershell", "pwsh", "cmd",
+        "exec", "execute", "terminal", "command", "run_command", "shell",
     ],
     "r0_tools": [
         "read", "grep", "glob", "list", "search", "find",
@@ -443,7 +445,7 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
     "r2_substrings": ["drop_table", "truncate_table", "delete_file"],
     "r3_tools": ["send_email", "post_webhook", "external_api"],
     "r3_prefixes": ["send_", "post_", "publish_", "deploy_", "broadcast_"],
-    "r2_shell_commands": ["rm", "unlink", "truncate"],
+    "r2_shell_commands": ["rm", "unlink", "truncate", "shred", "tee"],
     "r0_shell_commands": [
         "cat", "grep", "ls", "echo", "pwd",
         "git status", "git log", "git diff", "find",

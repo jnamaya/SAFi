@@ -1597,6 +1597,9 @@ class SAFi:
             else:
                 self.store.update_message_reasoning(message_id, f"Proposing action: {tool_name}")
 
+            if client_owned:
+                parameters = self._sanitize_client_tool_parameters(tool_name, parameters or {})
+
             tool_decision, tool_reason = await self.will_gate.evaluate_tool_intent(
                 tool_name=tool_name,
                 parameters=parameters,
@@ -1609,19 +1612,7 @@ class SAFi:
             )
             loop_stopped = False
             if client_owned and tool_decision == "approve":
-                repeats = count_current_turn_tool_repeats(
-                    client_tool_results, tool_name, parameters,
-                    HARNESS_TOOL_REPEAT_LIMIT,
-                )
-                if repeats >= HARNESS_TOOL_REPEAT_LIMIT:
-                    loop_stopped = True
-                    tool_decision = "violation"
-                    tool_reason = (
-                        f"Refused: this exact call already appears {repeats} times "
-                        f"in this user turn without progress (circuit breaker limit "
-                        f"{HARNESS_TOOL_REPEAT_LIMIT})."
-                    )
-                elif tool_name == "read":
+                if tool_name == "read":
                     target_path = str(
                         parameters.get("path")
                         or parameters.get("filePath")
@@ -1636,6 +1627,19 @@ class SAFi:
                         tool_reason = (
                             f"Refused: '{target_path}' has already been read {path_reads} times for the same range in this turn without modifying it. "
                             "You already have that content in context. Proceed directly to 'edit', 'write', or your response — or read a different section."
+                        )
+                if not loop_stopped:
+                    repeats = count_current_turn_tool_repeats(
+                        client_tool_results, tool_name, parameters,
+                        HARNESS_TOOL_REPEAT_LIMIT,
+                    )
+                    if repeats >= HARNESS_TOOL_REPEAT_LIMIT:
+                        loop_stopped = True
+                        tool_decision = "violation"
+                        tool_reason = (
+                            f"Refused: this exact call already appears {repeats} times "
+                            f"in this user turn without progress (circuit breaker limit "
+                            f"{HARNESS_TOOL_REPEAT_LIMIT})."
                         )
 
             audit_tool_trigger = (
@@ -1965,7 +1969,9 @@ class SAFi:
                         break
 
                     current_tool_name = next_intent["tool_name"]
-                    current_parameters = next_intent["parameters"]
+                    current_parameters = self._sanitize_client_tool_parameters(
+                        current_tool_name, next_intent["parameters"] or {}
+                    )
 
                     follow_decision, follow_reason = await self.will_gate.evaluate_tool_intent(
                         tool_name=current_tool_name,

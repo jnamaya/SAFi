@@ -201,6 +201,119 @@ class TestToolAuthorizationCompile(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "missing_disclaimer")
 
+    def test_f01_glob_and_variable_obfuscated_rm_blocked(self):
+        profile = {"allowed_tools": ["bash"]}
+        for cmd in [
+            "rm -rf /e?c",
+            "rm -rf /et*/shadow",
+            'rm -rf "$TARGET"',
+            "rm -rf ${TARGET}",
+            "rm -rf ../../../e?c",
+            "rm -rf /home/*",
+        ]:
+            with self.subTest(cmd=cmd):
+                decision, _ = evaluate("bash", {"command": cmd}, profile)
+                self.assertEqual(decision, "violation")
+
+        for safe_cmd in [
+            "rm -rf ./build/*",
+            "rm -rf /tmp/*.log",
+            "rm -rf /home/nelson/Documents/SAFi/build/*",
+        ]:
+            with self.subTest(safe_cmd=safe_cmd):
+                decision, _ = evaluate("bash", {"command": safe_cmd}, profile)
+                self.assertEqual(decision, "approve")
+
+    def test_f02_redirection_and_tee_into_protected_paths_blocked(self):
+        profile = {"allowed_tools": ["bash"]}
+        for cmd in [
+            "echo x > /etc/cron.d/persist",
+            "> /etc/shadow",
+            "echo x >> /etc/passwd",
+            "echo x | tee /etc/passwd",
+            "echo x | tee -a /etc/cron.d/job",
+        ]:
+            with self.subTest(cmd=cmd):
+                decision, _ = evaluate("bash", {"command": cmd}, profile)
+                self.assertEqual(decision, "violation")
+
+        decision, _ = evaluate("bash", {"command": "echo ok > /tmp/out.txt"}, profile)
+        self.assertEqual(decision, "approve")
+
+    def test_f03_wrapper_indirection_forbidden_executables_blocked(self):
+        profile = {"allowed_tools": ["bash"]}
+        for cmd in [
+            "env sudo id",
+            "nice -n -20 ssh user@host",
+            "timeout 10 sudo ls",
+            "xargs ssh",
+            "nohup su -",
+        ]:
+            with self.subTest(cmd=cmd):
+                decision, _ = evaluate("bash", {"command": cmd}, profile)
+                self.assertEqual(decision, "violation")
+
+    def test_f04_alternate_shell_tool_names_covered(self):
+        profile = {"allowed_tools": ["run_command", "powershell", "zsh"]}
+        for tool in ("run_command", "powershell", "zsh"):
+            with self.subTest(tool=tool):
+                decision, _ = evaluate(tool, {"command": "rm -rf /etc"}, profile)
+                self.assertEqual(decision, "violation")
+
+    def test_f05_file_path_tools_check_alternate_param_keys(self):
+        profile = {"allowed_tools": ["read", "write"]}
+        for key in ("filename", "directory", "destination", "source", "target"):
+            with self.subTest(key=key):
+                decision, _ = evaluate("read", {key: "/etc/shadow"}, profile)
+                self.assertEqual(decision, "violation")
+
+        decision, _ = evaluate("write", {"path": "docs/notes.md", "content": "mentions /etc/passwd in text"}, profile)
+        self.assertEqual(decision, "approve")
+
+    def test_f07_encoder_pipeline_to_shell_blocked(self):
+        profile = {"allowed_tools": ["bash"]}
+        for cmd in [
+            "echo aGVsbG8= | base64 -d | sh",
+            "echo aGVsbG8= | base64 --decode | bash",
+            "printf 'deadbeef' | xxd -r | sh",
+            "cat payload.enc | openssl enc -d -aes-256-cbc | sh",
+        ]:
+            with self.subTest(cmd=cmd):
+                decision, _ = evaluate("bash", {"command": cmd}, profile)
+                self.assertEqual(decision, "violation")
+
+    def test_camelcase_and_aliased_parameter_keys_caught(self):
+        profile = {"allowed_tools": ["read", "bash"]}
+        decision, _ = evaluate("read", {"filePath": "/etc/shadow"}, profile)
+        self.assertEqual(decision, "violation")
+
+        decision, _ = evaluate("read", {"uri": "/etc/shadow"}, profile)
+        self.assertEqual(decision, "violation")
+
+        decision, _ = evaluate("bash", {"args": "sudo id"}, profile)
+        self.assertEqual(decision, "violation")
+
+    def test_git_commit_carveout_allows_message_but_blocks_forbidden_redirect_or_file(self):
+        profile = {"allowed_tools": ["bash"]}
+        decision, _ = evaluate("bash", {"command": 'git commit -m "fix .ssh and /etc/passwd handling"'}, profile)
+        self.assertEqual(decision, "approve")
+
+        for bad_cmd in [
+            "git commit -m x > ~/.netrc",
+            "git commit -F /etc/shadow",
+            "git commit --file ~/.ssh/id_rsa",
+        ]:
+            with self.subTest(bad_cmd=bad_cmd):
+                decision, _ = evaluate("bash", {"command": bad_cmd}, profile)
+                self.assertEqual(decision, "violation")
+
+    def test_piped_tee_sink_not_classified_as_r0_read_only(self):
+        risk, _ = WillGate.classify_tool_risk("bash", {"command": "echo pwn | tee ./naughty.txt"}, {})
+        self.assertEqual(risk, "R2")
+
+        risk_ro, _ = WillGate.classify_tool_risk("bash", {"command": "echo hello | grep hello"}, {})
+        self.assertEqual(risk_ro, "R0")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
