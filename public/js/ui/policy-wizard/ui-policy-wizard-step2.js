@@ -1,5 +1,6 @@
 import * as api from '../../core/api.js';
 import * as ui from './../ui.js';
+import { escapeHtml } from '../../core/utils.js';
 
 export function renderConstitutionStep(container, policyData) {
     container.innerHTML = `
@@ -19,7 +20,7 @@ export function renderConstitutionStep(container, policyData) {
                     <div class="relative">
                         <textarea id="pw-worldview" class="w-full h-[500px] p-6 rounded-xl border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 font-mono text-base leading-relaxed text-gray-800 dark:text-gray-200 focus:ring-2 focus:ring-green-500 shadow-sm resize-y" placeholder="Describe what this business unit is for and what its agents are responsible for. There is no required format.
 
-A few things worth covering: who the agents serve, the outcomes they own, the priorities that win when goals conflict (for example, compliance before speed), and where their authority ends. A few short paragraphs is plenty.">${policyData.worldview}</textarea>
+A few things worth covering: who the agents serve, the outcomes they own, the priorities that win when goals conflict (for example, compliance before speed), and where their authority ends. A few short paragraphs is plenty.">${escapeHtml(policyData.worldview || '')}</textarea>
                         
 
                     </div>

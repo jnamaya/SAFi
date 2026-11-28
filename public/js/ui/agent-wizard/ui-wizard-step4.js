@@ -67,17 +67,33 @@ export function renderSafetyStep(container, agentData) {
     </div>
 `;
 
-    const maxTurnsInput = container.querySelector('#max-agent-turns-input');
-    if (maxTurnsInput) {
-        maxTurnsInput.addEventListener('input', function() {
-            const val = parseInt(maxTurnsInput.value);
-            if (!isNaN(val) && val >= 1 && val <= 20) {
-                agentData.max_agent_turns = val;
-            } else if (maxTurnsInput.value === '') {
-                agentData.max_agent_turns = null;
+    function bindClampedIntInput(inputEl, fieldKey, minVal, maxVal) {
+        if (!inputEl) return;
+        const sync = (clampDisplay) => {
+            const raw = inputEl.value.trim();
+            if (raw === '') {
+                agentData[fieldKey] = null;
+                return;
             }
-        });
+            const parsed = parseInt(raw, 10);
+            if (isNaN(parsed)) {
+                if (clampDisplay) {
+                    inputEl.value = agentData[fieldKey] ?? '';
+                }
+                return;
+            }
+            const clamped = Math.min(maxVal, Math.max(minVal, parsed));
+            agentData[fieldKey] = clamped;
+            if (clampDisplay && String(clamped) !== raw) {
+                inputEl.value = String(clamped);
+            }
+        };
+        inputEl.addEventListener('input', () => sync(false));
+        inputEl.addEventListener('change', () => sync(true));
+        inputEl.addEventListener('blur', () => sync(true));
     }
+
+    bindClampedIntInput(container.querySelector('#max-agent-turns-input'), 'max_agent_turns', 1, 20);
 
     agentData.track_work_context = trackWork;
     const trackToggle = container.querySelector('#track-work-context-toggle');
@@ -97,33 +113,8 @@ export function renderSafetyStep(container, agentData) {
         });
     }
 
-    const historyTurnsInput = container.querySelector('#history-turns-input');
-    if (historyTurnsInput) {
-        historyTurnsInput.addEventListener('input', function() {
-            if (historyTurnsInput.value === '') {
-                agentData.history_turns = null;
-                return;
-            }
-            const val = parseInt(historyTurnsInput.value);
-            if (!isNaN(val) && val >= 0 && val <= 50) {
-                agentData.history_turns = val;
-            }
-        });
-    }
-
-    const historyMaxCharsInput = container.querySelector('#history-max-chars-input');
-    if (historyMaxCharsInput) {
-        historyMaxCharsInput.addEventListener('input', function() {
-            if (historyMaxCharsInput.value === '') {
-                agentData.history_max_chars = null;
-                return;
-            }
-            const val = parseInt(historyMaxCharsInput.value);
-            if (!isNaN(val) && val >= 1000) {
-                agentData.history_max_chars = val;
-            }
-        });
-    }
+    bindClampedIntInput(container.querySelector('#history-turns-input'), 'history_turns', 0, 50);
+    bindClampedIntInput(container.querySelector('#history-max-chars-input'), 'history_max_chars', 1000, 200000);
 }
 
 export function validateSafetyStep(agentData) {

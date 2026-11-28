@@ -1,5 +1,6 @@
 import * as api from '../../core/api.js';
 import * as ui from './../ui.js';
+import { escapeHtml } from '../../core/utils.js';
 
 export function renderScopeStep(container, policyData) {
     container.innerHTML = `
@@ -19,7 +20,7 @@ export function renderScopeStep(container, policyData) {
 
                     <textarea id="pw-scope-statement"
                         class="w-full h-64 p-5 rounded-xl border border-gray-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-base leading-relaxed text-gray-800 dark:text-gray-200 focus:ring-2 focus:ring-green-500 outline-none resize-y"
-                        placeholder="e.g. Employee benefits, PTO requests, onboarding, and workplace policies only. No legal advice or medical guidance.">${policyData.scope_statement || ''}</textarea>
+                        placeholder="e.g. Employee benefits, PTO requests, onboarding, and workplace policies only. No legal advice or medical guidance.">${escapeHtml(policyData.scope_statement || '')}</textarea>
 
                     <p class="text-xs text-gray-400 mt-2">One clear sentence describing what the agent can help with. Use "only" to make the boundary explicit.</p>
                 </div>
