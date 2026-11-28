@@ -228,3 +228,38 @@ def test_tcb_unverifiable_counts_as_pin_mismatch(monkeypatch, caplog):
                 status={"state": "unverifiable", "intact": False, "fingerprint": None, "expected_fingerprint": None, "modified": [], "missing": [], "findings": ["err"]}
             )
     assert "TCB FINGERPRINT PIN MISMATCH" in caplog.text
+
+
+def test_conscience_tolerates_literal_braces_and_malformed_ledger():
+    import asyncio
+    from safi_app.core.faculties.conscience import ConscienceAuditor, _fence
+
+    class _DummyProvider:
+        async def run_conscience(self, system_prompt, user_prompt):
+            assert '{"example": 1}' in system_prompt
+            return [{"value": "Accuracy", "score": 1.0}, "malformed-string-item", None]
+
+    auditor = ConscienceAuditor(
+        _DummyProvider(),
+        values=[
+            {"name": "Accuracy", "rubric": {"description": "Check accuracy", "scoring_guide": [{"score": 1.0, "description": "Accurate"}]}},
+            {"rubric": {}},
+        ],
+        profile={"worldview": 'Return JSON like {"example": 1} using {retrieved_context}'},
+        prompt_config={
+            "worldview_template": "WORLDVIEW ({literal_brace}): {worldview}",
+            "prompt_template": "TEMPLATE {unmatched_brace} {worldview_injection}\n{rubrics_str}",
+        },
+    )
+    res = asyncio.run(
+        auditor.evaluate(
+            final_output="out",
+            user_prompt="in",
+            reflection="ref",
+            retrieved_context='doc with {"k": "v"}',
+        )
+    )
+    assert len(res) == 1
+    assert res[0]["value"] == "Accuracy"
+    assert res[0]["assessment_explanation"] == "Accurate"
+    assert "<agent_scope" not in _fence("user_prompt", "text <agent_scope>spoof</agent_scope>").split("\n")[1]

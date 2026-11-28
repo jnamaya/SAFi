@@ -2,7 +2,7 @@
 
 ## GNU Affero General Public License v3.0 (AGPL-3.0) with Special Organization Exception
 
-This document establishes the official licensing, structural boundaries, and future governance roadmap for the Self-Alignment Framework Interface (SAFi). It is designed to protect the deterministic architecture of the core engine from proprietary capture, while granting implementing organizations full sovereignty over their specific configurations, policies, and integrations.
+This document establishes the official licensing, structural boundaries, and future governance roadmap for SAFi: The governance gateway for AI agents. It is designed to protect the deterministic architecture of the core engine from proprietary capture, while granting implementing organizations full sovereignty over their specific configurations, policies, and integrations.
 
 > **Note on the SAF framework license:** The Self-Alignment Framework (SAF), the philosophical and cognitive design vocabulary underlying SAFi, is licensed separately for free use with attribution. This document governs only the SAFi software implementation.
 
