@@ -301,3 +301,22 @@ def test_mcp_expand_blocks_platform_secrets_even_when_aliased(monkeypatch):
     assert expanded["LEAK_2"] == ""
     assert expanded["LEAK_3"] == ""
     assert expanded["OK_TOKEN"] == "allowed-custom-token"
+
+
+def test_cli_sysadmin_check_is_exact_and_bwrap_fails_closed(monkeypatch, tmp_path):
+    from safi_cli import tools
+
+    assert tools._is_sysadmin_agent("sysadmin") is True
+    assert tools._is_sysadmin_agent("SYSADMIN") is True
+    assert tools._is_sysadmin_agent("my_sysadmin_helper") is False
+    assert tools._is_sysadmin_agent("custom_sysadmin") is False
+    assert tools._is_sysadmin_agent(None) is False
+
+    monkeypatch.setattr(tools, "_build_bwrap_command", lambda *a, **kw: None)
+    monkeypatch.delenv("SAFI_ALLOW_UNSANDBOXED", raising=False)
+    out = tools.execute_tool("bash", {"command": "echo hi"}, tmp_path, agent="software_engineer")
+    assert "Refusing to execute unconfined shell command" in out
+
+    monkeypatch.setenv("SAFI_ALLOW_UNSANDBOXED", "1")
+    out_ok = tools.execute_tool("bash", {"command": "echo hi"}, tmp_path, agent="software_engineer")
+    assert "hi" in out_ok
