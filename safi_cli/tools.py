@@ -611,6 +611,8 @@ def _build_bwrap_command(
         "--proc", "/proc",
         "--tmpfs", "/tmp",
         "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
         "--new-session",
         "--die-with-parent",
     ]
@@ -620,6 +622,12 @@ def _build_bwrap_command(
 
     if not is_sysadmin:
         bwrap_cmd.extend(["--tmpfs", "/root"])
+        bwrap_cmd.extend(["--tmpfs", "/run"])
+        if Path("/var/run").exists() and not Path("/var/run").is_symlink():
+            bwrap_cmd.extend(["--tmpfs", "/var/run"])
+        for dns_dir in ("/run/systemd/resolve", "/run/resolvconf"):
+            if Path(dns_dir).is_dir():
+                bwrap_cmd.extend(["--ro-bind-try", dns_dir, dns_dir])
 
         if ws_resolved != Path("/home") and ws_resolved != Path("/"):
             bwrap_cmd.extend(["--tmpfs", "/home"])
@@ -969,7 +977,57 @@ def execute_tool(
                         "are restricted exclusively to the Systems Administrator agent."
                     )
             bash_timeout = 420 if is_sysadmin else 120
-            clean_env = os.environ.copy()
+            if is_sysadmin:
+                clean_env = os.environ.copy()
+            else:
+                _allowed_env_keys = {
+                    "PATH",
+                    "HOME",
+                    "USER",
+                    "LOGNAME",
+                    "SHELL",
+                    "LANG",
+                    "LANGUAGE",
+                    "TERM",
+                    "COLORTERM",
+                    "TMPDIR",
+                    "TZ",
+                    "EDITOR",
+                    "VISUAL",
+                    "PAGER",
+                    "VIRTUAL_ENV",
+                    "CONDA_DEFAULT_ENV",
+                    "CONDA_PREFIX",
+                    "PYTHONPATH",
+                    "NODE_PATH",
+                    "GOPATH",
+                    "CARGO_HOME",
+                    "RUSTUP_HOME",
+                    "NVM_DIR",
+                    "PYENV_ROOT",
+                    "HTTP_PROXY",
+                    "HTTPS_PROXY",
+                    "NO_PROXY",
+                    "http_proxy",
+                    "https_proxy",
+                    "no_proxy",
+                    "SSL_CERT_FILE",
+                    "SSL_CERT_DIR",
+                    "REQUESTS_CA_BUNDLE",
+                    "CURL_CA_BUNDLE",
+                    "CI",
+                    "NO_COLOR",
+                    "FORCE_COLOR",
+                    "CLICOLOR",
+                    "CLICOLOR_FORCE",
+                    "COLUMNS",
+                    "LINES",
+                }
+                clean_env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k in _allowed_env_keys or k.startswith("LC_")
+                }
             home_bin = str(Path.home() / ".local" / "bin")
             cur_path = clean_env.get("PATH", "")
             path_parts = cur_path.split(os.pathsep) if cur_path else []
@@ -977,19 +1035,6 @@ def execute_tool(
                 if bp not in path_parts:
                     path_parts.insert(0, bp)
             clean_env["PATH"] = os.pathsep.join(path_parts)
-
-            if not is_sysadmin:
-                for k in (
-                    "ANTHROPIC_API_KEY",
-                    "OPENAI_API_KEY",
-                    "GEMINI_API_KEY",
-                    "AWS_ACCESS_KEY_ID",
-                    "AWS_SECRET_ACCESS_KEY",
-                    "AWS_SESSION_TOKEN",
-                    "GITHUB_TOKEN",
-                    "GH_TOKEN",
-                ):
-                    clean_env.pop(k, None)
 
             bwrap_cmd = _build_bwrap_command(cmd, workspace_root, agent=agent)
             if bwrap_cmd is None and hasattr(os, "uname") and os.uname().sysname == "Linux":
