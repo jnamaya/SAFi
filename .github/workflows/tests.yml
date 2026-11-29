@@ -149,13 +149,25 @@ jobs:
   macos-sandbox:
     runs-on: macos-latest
     timeout-minutes: 10
-    name: macOS sandbox-exec
+    name: macOS CLI install & sandbox-exec
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Install safi-cli and verify entrypoints on macOS
+        run: |
+          bash -n scripts/install_cli.sh
+          python3 -m pip install --upgrade pip
+          pip install ".[interactive,keyring]"
+          which safi-cli
+          which saficli
+          which safi-setup-key
+          safi-cli --help
+          saficli --help
+          safi-setup-key --help
 
       - name: Verify live macOS sandbox-exec confinement
         run: |
