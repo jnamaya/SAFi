@@ -218,7 +218,7 @@ def _enforce_domain_ownership(user_details, idp):
         owner = db.get_organization_by_domain(domain)
     except Exception as e:
         current_app.logger.error(f"Domain ownership check failed during login: {e}")
-        return
+        raise
     if not owner or str(owner['id']) == str(current_org):
         return
 
@@ -292,6 +292,7 @@ def _resolve_membership(user_details, idp):
             org = db.get_organization_by_domain(domain)
         except Exception as e:
             current_app.logger.error(f"Domain lookup failed during login: {e}")
+            raise
 
     inv = db.match_pending_invitation(email)
 
