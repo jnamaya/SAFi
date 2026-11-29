@@ -1549,6 +1549,83 @@ def print_tool_result_summary(name: str, result: str, show_error_detail: bool = 
         console.print(Group(*detail_lines))
 
 
+def _format_compact_result_count(name: str, result: str) -> str:
+    stripped = (result or "").strip()
+    lines = stripped.splitlines() if stripped else []
+    n = len(lines)
+    if name == "glob":
+        if not lines or stripped.lower().startswith("no files matched"):
+            return "0 matches"
+        return f"{n} file{'s' if n != 1 else ''}"
+    if name == "grep":
+        if not lines or stripped.lower().startswith("no matches"):
+            return "0 matches"
+        return f"{n} match{'es' if n != 1 else ''}"
+    if name == "list":
+        if not lines or stripped.lower().startswith("(empty"):
+            return "0 items"
+        return f"{n} item{'s' if n != 1 else ''}"
+    return f"{n} line{'s' if n != 1 else ''}"
+
+
+def print_compact_tool_execution(
+    name: str,
+    args: Dict[str, Any],
+    res: Dict[str, Any],
+    result: str,
+    show_error_detail: bool = True,
+):
+    record_tool_result(name, result)
+    is_error = _result_is_error(result)
+    args_str = _summarize_args(name, args)
+    count_str = _format_compact_result_count(name, result)
+    suffix = "  # approved ✖" if is_error else "  # approved ✓"
+
+    prefix_len = len(f"● SAFi -> {name}  ")
+    tail_len = len(f" · {count_str}{suffix}")
+    margin = CLI_MARGIN if getattr(console, "is_terminal", False) else 0
+    avail_args = max((console.width or 80) - (margin * 2) - prefix_len - tail_len - 2, 16)
+    if len(args_str) > avail_args:
+        args_str = args_str[: avail_args - 1].rstrip() + "…"
+
+    line = Text()
+    line.append("● SAFi ", style=f"bold {COLOR_BRAND_400}")
+    line.append("-> ", style="dim")
+    line.append(f"{name}  ", style="bold")
+    line.append(args_str, style="dim cyan")
+    line.append(f" · {count_str}", style="dim")
+    if is_error:
+        line.append("  # approved ", style="dim")
+        line.append("✖", style=f"bold {COLOR_FAIL}")
+    else:
+        line.append("  # approved ✓", style="dim")
+
+    if _active_todos:
+        total = len(_active_todos)
+        completed = sum(1 for t in _active_todos if (t.get("status") or "").lower() in ("completed", "done"))
+        pct = int((completed / total) * 100) if total > 0 else 0
+        line.append(f"  [Plan: {completed}/{total} • {pct}%]", style=f"dim {COLOR_BRAND_400}")
+
+    console.print(line)
+
+    if is_error and show_error_detail:
+        preview = (result or "").strip().splitlines()
+        detail_cap = min(len(preview), 12)
+        if detail_cap > 0:
+            detail_lines = [
+                Text(f"    {raw}", style="dim red", overflow="ellipsis", no_wrap=False)
+                for raw in preview[:detail_cap]
+            ]
+            if len(preview) > detail_cap:
+                detail_lines.append(
+                    Text(
+                        f"    … {len(preview) - detail_cap} more lines (type /last {name} for the full output)",
+                        style=f"dim {COLOR_WARN}",
+                    )
+                )
+            console.print(Group(*detail_lines))
+
+
 def print_subagent_start(role: str, description: str):
     line = Text("  ")
     line.append(f"↳ [Subagent: {role}] ", style="bold #38bdf8")
