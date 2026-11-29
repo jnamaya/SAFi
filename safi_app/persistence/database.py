@@ -3008,29 +3008,124 @@ def get_policy(pid):
         cursor.close()
         conn.close()
 
+def org_builtin_policy_id(org_id: str, base_policy_id: str) -> str:
+    clean_org = re.sub(r"[^a-zA-Z0-9]", "", str(org_id or ""))[:12].lower()
+    return f"org_{clean_org}_{base_policy_id}"
+
+
+def ensure_org_builtin_policies(org_id, user_id=None):
+    if not org_id:
+        return {}
+    from safi_app.core.policies.demo.policies import DEMO_AGENT_POLICIES, DEMO_AGENT_POLICY_MAP
+    from ..config import Config
+
+    active_ids = [
+        policy_id for agent_key, policy_id in DEMO_AGENT_POLICY_MAP.items()
+        if Config.builtin_agent_enabled(agent_key)
+    ]
+    if not active_ids:
+        return {}
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    mapping = {}
+    try:
+        cursor.execute("SELECT id, owner_id FROM organizations WHERE id=%s LIMIT 1", (org_id,))
+        org_row = cursor.fetchone()
+        if not org_row:
+            return {}
+        creator = user_id or org_row.get("owner_id")
+
+        for base_pid in active_ids:
+            policy_def = DEMO_AGENT_POLICIES.get(base_pid)
+            if not policy_def:
+                continue
+            target_id = org_builtin_policy_id(org_id, base_pid)
+            cursor.execute(
+                "SELECT id FROM policies WHERE org_id=%s AND (id=%s OR name=%s) ORDER BY (id=%s) DESC LIMIT 1",
+                (org_id, target_id, policy_def["name"], target_id),
+            )
+            existing = cursor.fetchone()
+            if existing:
+                mapping[base_pid] = existing["id"]
+                continue
+
+            pcfg = {
+                "business_unit": policy_def.get("business_unit", ""),
+                "scope_statement": policy_def.get("scope_statement", ""),
+                "base_policy_id": base_pid,
+            }
+            cursor.execute(
+                """
+                INSERT INTO policies
+                (id, org_id, name, worldview, will_rules, values_weights, created_by, is_demo, policy_config)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, FALSE, %s)
+                """,
+                (
+                    target_id,
+                    org_id,
+                    policy_def["name"],
+                    policy_def.get("worldview", ""),
+                    json.dumps(policy_def.get("will_rules", [])),
+                    json.dumps(policy_def.get("values", [])),
+                    creator,
+                    json.dumps(pcfg),
+                ),
+            )
+            mapping[base_pid] = target_id
+        conn.commit()
+        return mapping
+    except Exception as exc:
+        logging.warning("ensure_org_builtin_policies failed for org %s: %s", org_id, exc)
+        return mapping
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def resolve_org_policy_id(org_id, policy_id):
+    if not org_id or not policy_id or policy_id == "standalone":
+        return policy_id
+    from safi_app.core.policies.demo.policies import DEMO_AGENT_POLICIES
+    if policy_id not in DEMO_AGENT_POLICIES:
+        return policy_id
+    mapping = ensure_org_builtin_policies(org_id)
+    if policy_id in mapping:
+        return mapping[policy_id]
+    return policy_id
+
+
 def list_policies(user_id=None, org_id=None):
+    if org_id:
+        ensure_org_builtin_policies(org_id, user_id=user_id)
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         from safi_app.core.policies.demo import get_current_demo_policy_ids
 
         current_demo_ids = list(get_current_demo_policy_ids())
-        id_placeholders = ",".join(["%s"] * len(current_demo_ids)) if current_demo_ids else "''"
-        cursor.execute(f"""
-            SELECT * FROM policies
-            WHERE (is_demo=TRUE AND org_id IS NULL)
-            OR id IN ({id_placeholders})
-            OR created_by=%s
-            OR (org_id IS NOT NULL AND org_id=%s)
-            ORDER BY created_at DESC
-        """, (*current_demo_ids, user_id, org_id))
-
-        rows = cursor.fetchall()
-        rows = [
-            row for row in rows
-            if not (row.get("is_demo") and row.get("org_id") is None
-                    and row.get("id") not in current_demo_ids)
-        ]
+        if org_id:
+            cursor.execute("""
+                SELECT * FROM policies
+                WHERE org_id=%s
+                ORDER BY created_at DESC
+            """, (org_id,))
+            rows = cursor.fetchall()
+        else:
+            id_placeholders = ",".join(["%s"] * len(current_demo_ids)) if current_demo_ids else "''"
+            cursor.execute(f"""
+                SELECT * FROM policies
+                WHERE (is_demo=TRUE AND org_id IS NULL)
+                OR (id IN ({id_placeholders}) AND org_id IS NULL)
+                OR (org_id IS NULL AND created_by=%s)
+                ORDER BY created_at DESC
+            """, (*current_demo_ids, user_id))
+            rows = cursor.fetchall()
+            rows = [
+                row for row in rows
+                if not (row.get("is_demo") and row.get("org_id") is None
+                        and row.get("id") not in current_demo_ids)
+            ]
         for row in rows:
             row['will_rules'] = json.loads(row['will_rules']) if isinstance(row['will_rules'], str) else row['will_rules']
             row['values_weights'] = json.loads(row['values_weights']) if isinstance(row['values_weights'], str) else row['values_weights']
