@@ -353,3 +353,27 @@ def test_safi_cli_bash_uses_env_allowlist_for_non_sysadmin(monkeypatch, tmp_path
 
     out_sa = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="sysadmin")
     assert "SSH_AUTH_SOCK=/run/user/1000/ssh.sock" in out_sa
+
+
+def test_safi_cli_macos_sandbox_profile_and_fail_closed(monkeypatch, tmp_path):
+    from safi_cli import tools
+
+    profile_se = tools._build_macos_sandbox_profile(tmp_path, agent="software_engineer")
+    assert "(version 1)" in profile_se
+    assert "(deny file-write*)" in profile_se
+    assert f'(subpath "{tmp_path.resolve()}")' in profile_se
+    assert '(remote unix-socket (path-literal "/private/var/run/docker.sock"))' in profile_se
+    assert "(deny file-read-data (subpath " in profile_se
+    assert "Library/Keychains" in profile_se
+
+    profile_sa = tools._build_macos_sandbox_profile(tmp_path, agent="sysadmin")
+    assert "(deny file-write*)" in profile_sa
+    assert "docker.sock" not in profile_sa
+    assert "Library/Keychains" not in profile_sa
+
+    monkeypatch.setattr(tools.sys, "platform", "darwin")
+    monkeypatch.setattr(tools, "_build_macos_sandbox_command", lambda *a, **kw: None)
+    monkeypatch.delenv("SAFI_ALLOW_UNSANDBOXED", raising=False)
+    out = tools.execute_tool("bash", {"command": "echo hi"}, tmp_path, agent="software_engineer")
+    assert "macOS sandbox-exec sandbox is unavailable" in out
+    assert "Refusing to execute unconfined shell command" in out
