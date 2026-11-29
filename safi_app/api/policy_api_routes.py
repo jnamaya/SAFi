@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify, session, current_app
 from ..persistence import database as db
 from ..persistence import tool_approval_store
-from ..core.rbac import require_role
+from ..core.rbac import require_role, check_permission
 import logging
 import json
 
@@ -170,7 +170,7 @@ def validate_policy_data(data):
             "allow_sudo", "forbidden_paths", "forbidden_executables",
             "forbidden_shell_patterns", "protected_root_dirs", "max_tool_risk_class",
         }
-        if privileged_keys.intersection(data['will_rules'].keys()):
+        if any(bool(data['will_rules'].get(k)) for k in privileged_keys):
             errors.append("Only organization admins may modify privileged tool risk rules.")
 
     if errors: return False, "; ".join(errors)
