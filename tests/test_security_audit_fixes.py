@@ -263,3 +263,21 @@ def test_conscience_tolerates_literal_braces_and_malformed_ledger():
     assert res[0]["value"] == "Accuracy"
     assert res[0]["assessment_explanation"] == "Accurate"
     assert "<agent_scope" not in _fence("user_prompt", "text <agent_scope>spoof</agent_scope>").split("\n")[1]
+
+
+def test_org_builtin_policy_id_and_resolver_isolate_per_org(monkeypatch):
+    from safi_app.persistence import database as db
+
+    pid_a = db.org_builtin_policy_id("10223e57-c1b5-441d-afec-35b25c6630ab", "prod_agentic_coding_policy")
+    pid_b = db.org_builtin_policy_id("0fde02fa-615e-4ef7-83f1-eae2c0308806", "prod_agentic_coding_policy")
+    assert pid_a == "org_10223e57c1b5_prod_agentic_coding_policy"
+    assert pid_b == "org_0fde02fa615e_prod_agentic_coding_policy"
+    assert pid_a != pid_b
+
+    monkeypatch.setattr(
+        db,
+        "ensure_org_builtin_policies",
+        lambda oid, user_id=None: {"prod_agentic_coding_policy": db.org_builtin_policy_id(oid, "prod_agentic_coding_policy")},
+    )
+    assert db.resolve_org_policy_id("0fde02fa-615e-4ef7-83f1-eae2c0308806", "prod_agentic_coding_policy") == pid_b
+    assert db.resolve_org_policy_id("0fde02fa-615e-4ef7-83f1-eae2c0308806", "custom_policy_1") == "custom_policy_1"

@@ -164,6 +164,11 @@ def get_profile(
 
     effective_policy_id = policy_id or agent.get("policy_id")
     resolved_org_id = agent.get("org_id") or org_id
+    if resolved_org_id and effective_policy_id and effective_policy_id in DEMO_AGENT_POLICIES:
+        try:
+            effective_policy_id = db.resolve_org_policy_id(resolved_org_id, effective_policy_id)
+        except Exception:
+            pass
     policy_values: List[Dict[str, Any]] = []
     policy_config: Dict[str, Any] = {}
     policy_version = None
@@ -200,7 +205,7 @@ def get_profile(
                 "global_values": policy_values,
                 "scope_statement": policy_config.get("scope_statement") or None,
             }
-            resolved_org_id = policy.get("org_id") or resolved_org_id
+            resolved_org_id = resolved_org_id or policy.get("org_id")
 
     charter = None
     ai_standards = None

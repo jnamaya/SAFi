@@ -137,34 +137,7 @@ def _seed_local_admin() -> None:
 
         if org_id:
             try:
-                active_ids = [
-                    policy_id for agent_key, policy_id in DEMO_AGENT_POLICY_MAP.items()
-                    if Config.builtin_agent_enabled(agent_key)
-                ]
-                if active_ids:
-                    placeholders = ",".join(["%s"] * len(active_ids))
-                    cursor.execute(
-                        f"UPDATE policies "
-                        f"SET org_id=%s, is_demo=FALSE, created_by='local_admin' "
-                        f"WHERE (org_id IS NULL OR is_demo=TRUE) AND id IN ({placeholders})",
-                        (org_id, *active_ids),
-                    )
-                    for pid in active_ids:
-                        cursor.execute("SELECT policy_config FROM policies WHERE id=%s", (pid,))
-                        prow = cursor.fetchone()
-                        if prow and prow.get("policy_config"):
-                            pcfg = (
-                                json.loads(prow["policy_config"])
-                                if isinstance(prow["policy_config"], str)
-                                else (prow["policy_config"] or {})
-                            )
-                            bu = pcfg.get("business_unit", "")
-                            if " (Demo)" in bu:
-                                pcfg["business_unit"] = bu.replace(" (Demo)", "").strip()
-                                cursor.execute(
-                                    "UPDATE policies SET policy_config=%s WHERE id=%s",
-                                    (json.dumps(pcfg), pid),
-                                )
+                db.ensure_org_builtin_policies(org_id, user_id="local_admin")
 
                 from .persistence import sharing_store
                 default_groups = [
