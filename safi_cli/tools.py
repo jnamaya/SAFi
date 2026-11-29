@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -683,6 +684,138 @@ def _build_bwrap_command(
     return bwrap_cmd
 
 
+_MACOS_SANDBOX_PROBE_RESULT: Optional[bool] = None
+_MACOS_SANDBOX_WARNED: bool = False
+
+
+def _sb_quote(value: str) -> str:
+    cleaned = value.replace("\x00", "").replace("\r", "").replace("\n", "")
+    return '"' + cleaned.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _macos_sandbox_usable(sandbox_exec_path: str) -> bool:
+    global _MACOS_SANDBOX_PROBE_RESULT
+    if _MACOS_SANDBOX_PROBE_RESULT is not None:
+        return _MACOS_SANDBOX_PROBE_RESULT
+    try:
+        res = subprocess.run(
+            [sandbox_exec_path, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+            capture_output=True,
+            timeout=3,
+        )
+        _MACOS_SANDBOX_PROBE_RESULT = (res.returncode == 0)
+    except Exception:
+        _MACOS_SANDBOX_PROBE_RESULT = False
+    return _MACOS_SANDBOX_PROBE_RESULT
+
+
+def _build_macos_sandbox_profile(
+    workspace_root: Path,
+    agent: Optional[str] = None,
+) -> str:
+    ws_resolved = workspace_root.resolve()
+    ws = str(ws_resolved)
+    home = Path.home().resolve()
+    home_str = str(home)
+    is_sysadmin = _is_sysadmin_agent(agent)
+
+    rules: List[str] = [
+        "(version 1)",
+        "(allow default)",
+        "(deny file-write*)",
+        "(allow file-write*"
+        f" (subpath {_sb_quote(ws)})"
+        ' (subpath "/tmp")'
+        ' (subpath "/private/tmp")'
+        ' (subpath "/var/folders")'
+        ' (subpath "/private/var/folders")'
+        ' (literal "/dev/null")'
+        ' (literal "/dev/zero")'
+        ' (literal "/dev/random")'
+        ' (literal "/dev/urandom")'
+        ' (literal "/dev/tty")'
+        ' (literal "/dev/dtracehelper")'
+        ' (regex #"^/dev/fd/"))',
+    ]
+
+    if not is_sysadmin:
+        rules.append(
+            '(deny file-read* (literal "/var/run/docker.sock") (literal "/private/var/run/docker.sock"))'
+        )
+        rules.append(
+            "(deny network-outbound"
+            ' (remote unix-socket (path-literal "/var/run/docker.sock"))'
+            ' (remote unix-socket (path-literal "/private/var/run/docker.sock"))'
+            f" (remote unix-socket (subpath {_sb_quote(home_str)})))"
+        )
+
+        if ws_resolved != home and ws_resolved != Path("/"):
+            rules.append(f"(deny file-read-data (subpath {_sb_quote(home_str)}))")
+
+        sensitive_dirs = [
+            home / ".ssh",
+            home / ".config" / "safi",
+            home / ".config" / "gh",
+            home / ".aws",
+            home / ".azure",
+            home / ".gnupg",
+            home / ".kube",
+            home / ".docker",
+            home / "Library" / "Keychains",
+        ]
+        for sdir in sensitive_dirs:
+            rules.append(f"(deny file-read-data (subpath {_sb_quote(str(sdir))}))")
+
+        sensitive_files = [
+            home / ".config" / "safi" / "config.json",
+            home / ".config" / "safi" / "inventory.json",
+            home / ".bash_history",
+            home / ".zsh_history",
+            home / ".netrc",
+            home / ".git-credentials",
+            home / ".npmrc",
+            home / ".pypirc",
+        ]
+        for sfile in sensitive_files:
+            rules.append(f"(deny file-read-data (literal {_sb_quote(str(sfile))}))")
+
+        rules.append(f"(allow file-read-data (subpath {_sb_quote(ws)}))")
+        rules.append(f"(allow file-read-data (literal {_sb_quote(str(home / '.gitconfig'))}))")
+        rules.append(f"(allow file-read-data (subpath {_sb_quote(str(home / '.local' / 'bin'))}))")
+        for ssh_allow in ("known_hosts", "known_hosts.old", "config"):
+            rules.append(f"(allow file-read-data (literal {_sb_quote(str(home / '.ssh' / ssh_allow))}))")
+
+    return "\n".join(rules)
+
+
+def _build_macos_sandbox_command(
+    cmd: str,
+    workspace_root: Path,
+    agent: Optional[str] = None,
+) -> Optional[List[str]]:
+    global _MACOS_SANDBOX_WARNED
+    sandbox_exec_path = shutil.which("sandbox-exec") or (
+        "/usr/bin/sandbox-exec" if Path("/usr/bin/sandbox-exec").is_file() else None
+    )
+    if not sandbox_exec_path:
+        if not _MACOS_SANDBOX_WARNED:
+            _MACOS_SANDBOX_WARNED = True
+            logger.warning(
+                "macOS sandbox-exec binary not found. Commands will execute unconfined on the host."
+            )
+        return None
+    if not _macos_sandbox_usable(sandbox_exec_path):
+        if not _MACOS_SANDBOX_WARNED:
+            _MACOS_SANDBOX_WARNED = True
+            logger.warning(
+                "macOS sandbox-exec probe failed. Commands will execute unconfined on the host."
+            )
+        return None
+
+    profile = _build_macos_sandbox_profile(workspace_root, agent=agent)
+    return [sandbox_exec_path, "-p", profile, "/bin/bash", "-c", cmd]
+
+
 def execute_tool(
     name: str,
     args: Dict[str, Any],
@@ -1036,17 +1169,26 @@ def execute_tool(
                     path_parts.insert(0, bp)
             clean_env["PATH"] = os.pathsep.join(path_parts)
 
-            bwrap_cmd = _build_bwrap_command(cmd, workspace_root, agent=agent)
-            if bwrap_cmd is None and hasattr(os, "uname") and os.uname().sysname == "Linux":
-                allow_unsandboxed = os.environ.get("SAFI_ALLOW_UNSANDBOXED", "").strip().lower() in ("1", "true", "yes")
-                if not allow_unsandboxed:
+            allow_unsandboxed = os.environ.get("SAFI_ALLOW_UNSANDBOXED", "").strip().lower() in ("1", "true", "yes")
+            sandbox_cmd: Optional[List[str]] = None
+            if sys.platform == "darwin":
+                sandbox_cmd = _build_macos_sandbox_command(cmd, workspace_root, agent=agent)
+                if sandbox_cmd is None and not allow_unsandboxed:
+                    return (
+                        "Error: macOS sandbox-exec sandbox is unavailable on this host. "
+                        "Refusing to execute unconfined shell command. Set "
+                        "SAFI_ALLOW_UNSANDBOXED=1 to explicitly allow unsandboxed execution."
+                    )
+            elif sys.platform.startswith("linux"):
+                sandbox_cmd = _build_bwrap_command(cmd, workspace_root, agent=agent)
+                if sandbox_cmd is None and not allow_unsandboxed:
                     return (
                         "Error: Bubblewrap (bwrap) sandbox is unavailable on this Linux/WSL host. "
                         "Refusing to execute unconfined shell command. Install bubblewrap or set "
                         "SAFI_ALLOW_UNSANDBOXED=1 to explicitly allow unsandboxed execution."
                     )
-            popen_args: Any = bwrap_cmd if bwrap_cmd else cmd
-            use_shell = not bool(bwrap_cmd)
+            popen_args: Any = sandbox_cmd if sandbox_cmd else cmd
+            use_shell = not bool(sandbox_cmd)
 
             output_lines: List[str] = []
             last_progress_msg: Optional[str] = None
