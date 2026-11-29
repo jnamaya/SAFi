@@ -1436,7 +1436,7 @@ class SAFi:
                     user_prompt=user_prompt,
                     agent_title=str((self.profile or {}).get("title") or (self.profile or {}).get("name") or self.active_profile_name),
                     scope_statement=str((self.profile or {}).get("scope_statement") or "").strip(),
-                    recent_history=recent_turns_text if prior_turns else None,
+                    recent_history=recent_turns_text or None,
                 )
             except Exception as exc:
                 self.log.warning(f"Antecedent prompt scope preflight audit failed: {exc}")
