@@ -553,6 +553,64 @@ def _dir_contains_protected(directory: Path, agent: Optional[str] = None) -> Opt
     return None
 
 
+def _glob_to_regex(pattern: str) -> re.Pattern:
+    i, n = 0, len(pattern)
+    out: List[str] = ["^"]
+    while i < n:
+        ch = pattern[i]
+        if ch == "*":
+            if i + 1 < n and pattern[i + 1] == "*":
+                if i + 2 < n and pattern[i + 2] == "/":
+                    out.append("(?:.*/)?")
+                    i += 3
+                    continue
+                out.append(".*")
+                i += 2
+                continue
+            out.append("[^/]*")
+            i += 1
+        elif ch == "?":
+            out.append("[^/]")
+            i += 1
+        elif ch == "[":
+            j = i + 1
+            if j < n and pattern[j] in ("!", "^"):
+                j += 1
+            if j < n and pattern[j] == "]":
+                j += 1
+            while j < n and pattern[j] != "]":
+                j += 1
+            if j >= n:
+                out.append(r"\[")
+                i += 1
+            else:
+                stuff = pattern[i + 1 : j].replace("\\", "\\\\")
+                if stuff.startswith("!"):
+                    stuff = "^" + stuff[1:]
+                out.append(f"[{stuff}]")
+                i = j + 1
+        elif ch == "/" and i + 2 < n and pattern[i + 1 : i + 3] == "**" and (i + 3 == n or pattern[i + 3] == "/"):
+            if i + 3 == n:
+                out.append("(?:/.*)?")
+                i += 3
+            else:
+                out.append("/(?:.*/)?")
+                i += 4
+        else:
+            out.append(re.escape(ch))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def _glob_match(rel: str, filename: str, pattern: str, compiled: re.Pattern) -> bool:
+    if compiled.match(rel):
+        return True
+    if "/" not in pattern and fnmatch.fnmatch(filename, pattern):
+        return True
+    return False
+
+
 _BWRAP_PROBE_RESULT: Optional[bool] = None
 _BWRAP_WARNED: bool = False
 
@@ -1051,17 +1109,30 @@ def execute_tool(
             return "\n".join(matches)
 
         elif name == "glob":
-            pattern = args.get("pattern") or "*"
+            pattern = (args.get("pattern") or "*").replace("\\", "/")
+            if pattern.startswith("./"):
+                pattern = pattern[2:]
             sub_path = args.get("path") or "."
             search_dir = resolve_safe_path(sub_path, workspace_root, agent=agent)
             if not search_dir.exists():
                 return f"Error: Path does not exist: {sub_path}"
 
+            compiled_glob = _glob_to_regex(pattern)
+            explicit_dot_dirs = {
+                seg for seg in pattern.split("/")
+                if seg.startswith(".")
+                and seg not in (".", "..")
+                and seg not in SKIP_DIRS
+                and seg.lower() not in FORBIDDEN_DIRS
+            }
+
             matched_files: List[str] = []
             for dirpath, dirnames, filenames in os.walk(search_dir):
                 dirnames[:] = [
                     d for d in sorted(dirnames)
-                    if d not in SKIP_DIRS and d.lower() not in FORBIDDEN_DIRS and not d.startswith(".")
+                    if d not in SKIP_DIRS
+                    and d.lower() not in FORBIDDEN_DIRS
+                    and (not d.startswith(".") or d in explicit_dot_dirs)
                 ]
                 for f in sorted(filenames):
                     if f.startswith(".") or _is_secret_name(f, agent=agent):
@@ -1071,7 +1142,7 @@ def execute_tool(
                     file_path = Path(dirpath) / f
                     try:
                         rel = file_path.relative_to(workspace_root.resolve()).as_posix()
-                        if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(f, pattern):
+                        if _glob_match(rel, f, pattern, compiled_glob):
                             matched_files.append(rel)
                             if len(matched_files) >= 200:
                                 return "\n".join(matched_files) + "\n... [limit reached]"
