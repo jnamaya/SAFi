@@ -320,3 +320,36 @@ def test_cli_sysadmin_check_is_exact_and_bwrap_fails_closed(monkeypatch, tmp_pat
     monkeypatch.setenv("SAFI_ALLOW_UNSANDBOXED", "1")
     out_ok = tools.execute_tool("bash", {"command": "echo hi"}, tmp_path, agent="software_engineer")
     assert "hi" in out_ok
+
+
+def test_safi_cli_bwrap_masks_run_and_unshares_ipc_uts(tmp_path):
+    from safi_cli import tools
+
+    cmd = tools._build_bwrap_command("true", tmp_path, agent="software_engineer")
+    if cmd is None:
+        pytest.skip("bwrap unavailable in this environment")
+    assert "--unshare-ipc" in cmd
+    assert "--unshare-uts" in cmd
+    idx = cmd.index("--tmpfs")
+    tmpfs_targets = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--tmpfs" and i + 1 < len(cmd)]
+    assert "/run" in tmpfs_targets
+    assert "/root" in tmpfs_targets
+
+
+def test_safi_cli_bash_uses_env_allowlist_for_non_sysadmin(monkeypatch, tmp_path):
+    from safi_cli import tools
+
+    monkeypatch.setenv("SAFI_API_KEY", "safi_secret_key")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/run/user/1000/ssh.sock")
+    monkeypatch.setenv("DATABASE_URL", "mysql://secret")
+    monkeypatch.setenv("SAFI_ALLOW_UNSANDBOXED", "1")
+    monkeypatch.setattr(tools, "_build_bwrap_command", lambda *a, **kw: None)
+
+    out_se = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="software_engineer")
+    assert "safi_secret_key" not in out_se
+    assert "SSH_AUTH_SOCK" not in out_se
+    assert "DATABASE_URL" not in out_se
+    assert "PATH=" in out_se
+
+    out_sa = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="sysadmin")
+    assert "SSH_AUTH_SOCK=/run/user/1000/ssh.sock" in out_sa
