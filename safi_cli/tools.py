@@ -451,13 +451,17 @@ SYSADMIN_TOOL_SCHEMAS: List[Dict[str, Any]] = [
 TOOL_SCHEMAS: List[Dict[str, Any]] = SOFTWARE_ENGINEER_TOOL_SCHEMAS
 
 
+def _is_sysadmin_agent(agent: Optional[str]) -> bool:
+    return bool(agent) and str(agent).strip().lower() == "sysadmin"
+
+
 def get_tools_for_agent(agent: Optional[str]) -> List[Dict[str, Any]]:
     if not agent:
         return []
     low = agent.lower()
     if low in ("fiduciary", "the_fiduciary", "health_navigator", "socratic_tutor", "bible_scholar", "safi_steward"):
         return []
-    if "sysadmin" in low:
+    if _is_sysadmin_agent(agent):
         return list(SYSADMIN_TOOL_SCHEMAS)
     if (
         "software_engineer" in low
@@ -474,7 +478,7 @@ def get_tools_for_agent(agent: Optional[str]) -> List[Dict[str, Any]]:
 
 def _is_secret_name(name: str, agent: Optional[str] = None) -> bool:
     lower = name.lower()
-    is_sysadmin = agent is not None and "sysadmin" in agent.lower()
+    is_sysadmin = _is_sysadmin_agent(agent)
     if lower == "inventory.json":
         return not is_sysadmin
     if lower in FORBIDDEN_NAMES or any(lower.endswith(s) for s in FORBIDDEN_SUFFIXES):
@@ -499,7 +503,7 @@ def resolve_safe_path(
     agent: Optional[str] = None,
 ) -> Path:
     ws_resolved = workspace_root.resolve()
-    is_sysadmin = agent is not None and "sysadmin" in agent.lower()
+    is_sysadmin = _is_sysadmin_agent(agent)
 
     expanded_path = os.path.expanduser(rel_path)
     raw_target = Path(expanded_path) if Path(expanded_path).is_absolute() else (workspace_root / rel_path)
@@ -612,7 +616,7 @@ def _build_bwrap_command(
     ]
 
     home = Path.home().resolve()
-    is_sysadmin = agent is not None and "sysadmin" in agent.lower()
+    is_sysadmin = _is_sysadmin_agent(agent)
 
     if not is_sysadmin:
         bwrap_cmd.extend(["--tmpfs", "/root"])
@@ -957,7 +961,7 @@ def execute_tool(
 
         elif name == "bash":
             cmd = args.get("command") or ""
-            is_sysadmin = agent is not None and "sysadmin" in agent.lower()
+            is_sysadmin = _is_sysadmin_agent(agent)
             if not is_sysadmin:
                 if re.search(r"\b(sys-exec)\b", cmd) or "inventory.json" in cmd:
                     return (
@@ -988,6 +992,14 @@ def execute_tool(
                     clean_env.pop(k, None)
 
             bwrap_cmd = _build_bwrap_command(cmd, workspace_root, agent=agent)
+            if bwrap_cmd is None and hasattr(os, "uname") and os.uname().sysname == "Linux":
+                allow_unsandboxed = os.environ.get("SAFI_ALLOW_UNSANDBOXED", "").strip().lower() in ("1", "true", "yes")
+                if not allow_unsandboxed:
+                    return (
+                        "Error: Bubblewrap (bwrap) sandbox is unavailable on this Linux/WSL host. "
+                        "Refusing to execute unconfined shell command. Install bubblewrap or set "
+                        "SAFI_ALLOW_UNSANDBOXED=1 to explicitly allow unsandboxed execution."
+                    )
             popen_args: Any = bwrap_cmd if bwrap_cmd else cmd
             use_shell = not bool(bwrap_cmd)
 
