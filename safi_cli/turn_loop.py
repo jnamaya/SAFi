@@ -44,8 +44,15 @@ def _handle_tool_proposal(
     args = proposal.get("parameters") or proposal.get("params") or proposal.get("arguments") or {}
     will_decision = proposal.get("willDecision") or proposal.get("decision") or "approve"
     will_reason = proposal.get("willReason") or proposal.get("reason")
+    is_compact_read = (
+        tool_name in ("read", "glob", "grep", "list")
+        and will_decision in ("approve", "approved")
+        and not (proposal.get("toolProposalLedger") or proposal.get("conscienceLedger"))
+        and proposal.get("executed_by") != "server"
+    )
 
-    ui.print_tool_proposal(tool_name, args, proposal)
+    if not is_compact_read:
+        ui.print_tool_proposal(tool_name, args, proposal)
 
     if will_decision not in ("approve", "approved"):
         tool_results.append({
@@ -78,6 +85,8 @@ def _handle_tool_proposal(
             "already executed in this turn. Do not repeat commands. Summarize your findings and "
             "answer the user directly in plain text now."
         )
+        if is_compact_read:
+            ui.print_tool_proposal(tool_name, args, proposal)
         ui.print_tool_result_summary(tool_name, "[Circuit breaker tripped: duplicate tool call prevented]")
         tool_results.append({
             "tool_name": tool_name,
@@ -156,7 +165,10 @@ def _handle_tool_proposal(
             raw_path = str(args.get("path") or args.get("filePath") or args.get("file_path") or "").replace("\\", "/").strip("/")
             if raw_path == ".safi/scratchpad.md" or raw_path.endswith("/.safi/scratchpad.md"):
                 ui.sync_todos_from_scratchpad(workspace_root, render=True)
-        ui.print_tool_result_summary(tool_name, result_str)
+        if is_compact_read:
+            ui.print_compact_tool_execution(tool_name, args, proposal, result_str)
+        else:
+            ui.print_tool_result_summary(tool_name, result_str)
 
     tool_results.append({
         "tool_name": tool_name,
