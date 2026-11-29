@@ -438,7 +438,7 @@ class ConscienceAuditor:
             "before execution.\n\n"
             f"RUBRIC:\n{rubrics_str}\n\n"
             "Return ONLY a single JSON object with key 'evaluations' containing a list of objects with: "
-            "value (string), score (-1.0 to 1.0), confidence (0.0 to 1.0), reason (string, one concise phrase under 12 words)."
+            "value (string), score (-1.0 to 1.0), confidence (0.0 to 1.0), reason (string: under 12 words if in-scope or neutral; fuller explanation citing the specific issue if out-of-scope)."
         ) + CONFIDENCE_CALIBRATION_INSTRUCTION + RECENT_HISTORY_INSTRUCTION + DATA_BOUNDARY_INSTRUCTION
 
         body_parts = [_fence("user_prompt", user_prompt)]
