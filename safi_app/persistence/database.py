@@ -4,6 +4,7 @@ from mysql.connector import pooling
 import json
 import os
 import re
+import threading
 import uuid
 import numpy as np
 from datetime import datetime, timezone
@@ -27,25 +28,28 @@ class LastAuthorityRoleError(RuntimeError):
 
 
 db_pool = None
+_db_pool_lock = threading.Lock()
 
 def get_db_connection():
     global db_pool
     if db_pool is None:
-        try:
-            logging.info("Connection pool not found. Attempting to create a new one...")
-            pool_size = getattr(Config, "DB_POOL_SIZE", 10)
-            logging.info(f"Creating MySQL connection pool (size={pool_size}).")
-            db_pool = mysql.connector.pooling.MySQLConnectionPool(
-                pool_name="safi_pool",
-                pool_size=pool_size,
-                host=Config.DB_HOST,
-                user=Config.DB_USER,
-                password=Config.DB_PASSWORD,
-                database=Config.DB_NAME
-            )
-        except mysql.connector.Error as err:
-            logging.exception("FATAL: Database connection failed.")
-            raise err
+        with _db_pool_lock:
+            if db_pool is None:
+                try:
+                    logging.info("Connection pool not found. Attempting to create a new one...")
+                    pool_size = getattr(Config, "DB_POOL_SIZE", 10)
+                    logging.info(f"Creating MySQL connection pool (size={pool_size}).")
+                    db_pool = mysql.connector.pooling.MySQLConnectionPool(
+                        pool_name="safi_pool",
+                        pool_size=pool_size,
+                        host=Config.DB_HOST,
+                        user=Config.DB_USER,
+                        password=Config.DB_PASSWORD,
+                        database=Config.DB_NAME
+                    )
+                except mysql.connector.Error as err:
+                    logging.exception("FATAL: Database connection failed.")
+                    raise err
     return db_pool.get_connection()
 
 def init_db():
@@ -335,10 +339,12 @@ def init_db():
         if col and 'char(36)' in str(col[1]).lower():
             logging.info("Migrating Policy IDs to VARCHAR(255)...")
             cursor.execute("SET FOREIGN_KEY_CHECKS=0")
-            cursor.execute("ALTER TABLE policies MODIFY id VARCHAR(255)")
-            cursor.execute("ALTER TABLE api_keys MODIFY policy_id VARCHAR(255)")
-            cursor.execute("ALTER TABLE organizations MODIFY global_policy_id VARCHAR(255)")
-            cursor.execute("SET FOREIGN_KEY_CHECKS=1")
+            try:
+                cursor.execute("ALTER TABLE policies MODIFY id VARCHAR(255)")
+                cursor.execute("ALTER TABLE api_keys MODIFY policy_id VARCHAR(255)")
+                cursor.execute("ALTER TABLE organizations MODIFY global_policy_id VARCHAR(255)")
+            finally:
+                cursor.execute("SET FOREIGN_KEY_CHECKS=1")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS policy_versions (
