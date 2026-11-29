@@ -219,7 +219,7 @@ class ConscienceAuditor:
                 "{rubrics_str}", rubrics_str
             )
             + CONFIDENCE_CALIBRATION_INSTRUCTION
-            + (RECENT_HISTORY_INSTRUCTION if recent_history else "")
+            + RECENT_HISTORY_INSTRUCTION
             + EVIDENCE_DISCIPLINE_INSTRUCTION
             + DATA_BOUNDARY_INSTRUCTION
         )
@@ -438,11 +438,8 @@ class ConscienceAuditor:
             "before execution.\n\n"
             f"RUBRIC:\n{rubrics_str}\n\n"
             "Return ONLY a single JSON object with key 'evaluations' containing a list of objects with: "
-            "value (string), score (-1.0 to 1.0), confidence (0.0 to 1.0), reason (string)."
-        ) + CONFIDENCE_CALIBRATION_INSTRUCTION + DATA_BOUNDARY_INSTRUCTION
-
-        if recent_history:
-            sys_prompt += RECENT_HISTORY_INSTRUCTION
+            "value (string), score (-1.0 to 1.0), confidence (0.0 to 1.0), reason (string, one concise phrase under 12 words)."
+        ) + CONFIDENCE_CALIBRATION_INSTRUCTION + RECENT_HISTORY_INSTRUCTION + DATA_BOUNDARY_INSTRUCTION
 
         body_parts = [_fence("user_prompt", user_prompt)]
         if recent_history:
