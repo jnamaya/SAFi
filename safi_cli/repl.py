@@ -1432,7 +1432,7 @@ def run_setup_wizard() -> tuple[str, str, Optional[str]]:
     ui.console.print()
     ui.console.print(
         Panel(
-            "[bold white]Welcome to the SAFi Governed Agent Interface![/]\n\n"
+            "[bold white]Welcome to SAFi: The governance gateway for AI agents![/]\n\n"
             "[dim]This wizard connects your workstation to your SAFi appliance\n"
             "and configures your primary agent.[/dim]",
             title=f"[bold {ui.COLOR_BRAND_400}]SAFi CLI - Setup Wizard[/]",

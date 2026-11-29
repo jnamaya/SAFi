@@ -4,7 +4,7 @@
 $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-Write-Host "=== SAFi Governed Agent Interface - Windows CLI Installer ===" -ForegroundColor Cyan
+Write-Host "=== SAFi: The governance gateway for AI agents - Windows CLI Installer ===" -ForegroundColor Cyan
 
 # 1. Verify WSL availability
 $wslCmd = Get-Command "wsl.exe" -ErrorAction SilentlyContinue

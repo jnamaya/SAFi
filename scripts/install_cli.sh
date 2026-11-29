@@ -7,7 +7,7 @@ set -e
 INSTALL_DIR="${HOME}/.local/share/safi-cli"
 BIN_DIR="${HOME}/.local/bin"
 
-echo "=== SAFi Governed Agent Interface — CLI Installer ==="
+echo "=== SAFi: The governance gateway for AI agents — CLI Installer ==="
 
 
 # 1. Check Python 3
