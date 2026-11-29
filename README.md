@@ -40,7 +40,7 @@
 
 ## Client-Server Architecture
 
-If you are an IT professional, think of SAFi as a **domain controller** for AI agents: a central server that holds your accounts, groups, and policies and applies them to every agent running across your machines. The agents run as thin clients in your terminal (sandboxed with Linux `bubblewrap` on Linux and WSL), executing only what the server allows. By default, agents are confined to their project workspace; only the Sysadmin agent is granted read-only inspection access to the broader host.
+If you are an IT professional, think of SAFi as a **domain controller** for AI agents: a central server that holds your accounts, groups, and policies and applies them to every agent running across your machines. The agents run as thin clients in your terminal (sandboxed with Linux `bubblewrap` on Linux and WSL), executing only what the server allows. By default, no agent can write outside its project workspace, and `/home`, `/root`, `/run` (runtime/container sockets), and credential stores are hidden from all agents except the Sysadmin agent, which retains read-only host inspection access.
 
 ```text
 [ Workstation: safi-cli ] ──HTTPS──▶ [ SAFi Governance Gateway (Server / Appliance) ] ──▶ [ Local / Cloud Models ]
