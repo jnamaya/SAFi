@@ -145,3 +145,85 @@ jobs:
             git diff --stat -- public/css/main.css
             exit 1
           fi
+
+  macos-sandbox:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    name: macOS sandbox-exec
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Verify live macOS sandbox-exec confinement
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from safi_cli import tools
+
+          home = Path.home().resolve()
+          ws = Path.cwd().resolve()
+
+          ssh_dir = home / ".ssh"
+          ssh_dir.mkdir(exist_ok=True)
+          ssh_secret = ssh_dir / "safi_test_secret"
+          ssh_secret.write_text("SSH_SUPER_SECRET_123\n")
+
+          aws_dir = home / ".aws"
+          aws_dir.mkdir(exist_ok=True)
+          aws_secret = aws_dir / "credentials"
+          aws_secret.write_text("AWS_SUPER_SECRET_456\n")
+
+          home_secret = home / "safi_outside_secret.txt"
+          home_secret.write_text("HOME_OUTSIDE_SECRET_789\n")
+
+          os.environ["SAFI_API_KEY"] = "safi_env_secret_abc"
+          os.environ["SSH_AUTH_SOCK"] = "/tmp/fake_ssh_agent.sock"
+          os.environ["DATABASE_URL"] = "mysql://secret"
+
+          cmd = tools._build_macos_sandbox_command("true", ws, agent="software_engineer")
+          assert cmd is not None and "sandbox-exec" in cmd[0], f"sandbox-exec not active: {cmd}"
+
+          ok_out = tools.execute_tool(
+              "bash",
+              {"command": "echo ok > .safi_macos_ws_test && cat .safi_macos_ws_test && rm .safi_macos_ws_test && python3 --version && git --version"},
+              ws,
+              agent="software_engineer",
+          )
+          assert "Exit code 0" in ok_out and "ok" in ok_out, f"workspace/tools failed: {ok_out}"
+
+          escape_file = home / "safi_escape_attempt.txt"
+          escape_out = tools.execute_tool(
+              "bash",
+              {"command": f"touch '{escape_file}'"},
+              ws,
+              agent="software_engineer",
+          )
+          assert not escape_file.exists(), f"non-sysadmin wrote outside workspace: {escape_out}"
+
+          read_ssh = tools.execute_tool("bash", {"command": f"cat '{ssh_secret}'"}, ws, agent="software_engineer")
+          assert "SSH_SUPER_SECRET_123" not in read_ssh, f"read ~/.ssh secret: {read_ssh}"
+
+          read_aws = tools.execute_tool("bash", {"command": f"cat '{aws_secret}'"}, ws, agent="software_engineer")
+          assert "AWS_SUPER_SECRET_456" not in read_aws, f"read ~/.aws secret: {read_aws}"
+
+          read_home = tools.execute_tool("bash", {"command": f"cat '{home_secret}'"}, ws, agent="software_engineer")
+          assert "HOME_OUTSIDE_SECRET_789" not in read_home, f"read home file: {read_home}"
+
+          env_out = tools.execute_tool("bash", {"command": "env"}, ws, agent="software_engineer")
+          assert "safi_env_secret_abc" not in env_out, f"leaked SAFI_API_KEY: {env_out}"
+          assert "SSH_AUTH_SOCK" not in env_out, f"leaked SSH_AUTH_SOCK: {env_out}"
+          assert "DATABASE_URL" not in env_out, f"leaked DATABASE_URL: {env_out}"
+
+          sa_escape = home / "safi_sysadmin_escape.txt"
+          sa_write = tools.execute_tool("bash", {"command": f"touch '{sa_escape}'"}, ws, agent="sysadmin")
+          assert not sa_escape.exists(), f"sysadmin wrote outside workspace: {sa_write}"
+
+          sa_read = tools.execute_tool("bash", {"command": f"cat '{home_secret}'"}, ws, agent="sysadmin")
+          assert "HOME_OUTSIDE_SECRET_789" in sa_read, f"sysadmin could not read host file: {sa_read}"
+
+          print("ALL LIVE MACOS SANDBOX-EXEC CHECKS PASSED")
+          PY
