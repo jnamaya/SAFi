@@ -377,3 +377,15 @@ def test_safi_cli_macos_sandbox_profile_and_fail_closed(monkeypatch, tmp_path):
     out = tools.execute_tool("bash", {"command": "echo hi"}, tmp_path, agent="software_engineer")
     assert "macOS sandbox-exec sandbox is unavailable" in out
     assert "Refusing to execute unconfined shell command" in out
+
+
+def test_will_allows_dev_null_redirection_but_blocks_real_dev_targets():
+    from safi_app.core.faculties.will import _has_protected_destructive_target
+
+    protected = ["/", "/etc", "/dev", "/usr", "/var", "/boot"]
+    assert _has_protected_destructive_target("sys-exec --list 2>/dev/null || echo none", protected) is False
+    assert _has_protected_destructive_target("sys-exec mini-pc 'uptime; free -h; df -h / /home 2>/dev/null'", protected) is False
+    assert _has_protected_destructive_target("echo ok >/dev/stdout 2>/dev/stderr", protected) is False
+    assert _has_protected_destructive_target("echo pwn > /dev/sda", protected) is True
+    assert _has_protected_destructive_target("echo pwn > /etc/passwd", protected) is True
+    assert _has_protected_destructive_target("echo pwn > /dev/../etc/passwd", protected) is True

@@ -219,17 +219,29 @@ def _unwrap_command_tokens(tokens: List[str]) -> List[str]:
     return tokens[idx:]
 
 
+_SAFE_REDIR_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
+
+
+def _is_safe_redir_target(raw: str) -> bool:
+    cleaned = raw.strip().strip("'\"")
+    if not cleaned:
+        return False
+    if cleaned.startswith("&"):
+        return True
+    return posixpath.normpath(cleaned) in _SAFE_REDIR_TARGETS
+
+
 def _has_protected_destructive_target(cmd_lower: str, protected_root_dirs: List[str]) -> bool:
     if not protected_root_dirs:
         return False
     for m in re.finditer(r"(?:^|[\s;&|])(?:\d+|&)?>>?\|?\s*([^\s;&|>]+)", cmd_lower):
         target = m.group(1)
-        if not target.startswith("&") and _is_protected_path_target(target, protected_root_dirs):
+        if not _is_safe_redir_target(target) and _is_protected_path_target(target, protected_root_dirs):
             return True
     for tokens in _split_shell_commands(cmd_lower):
         for i, tok in enumerate(tokens):
             if re.fullmatch(r"(?:\d+|&)?>>?\|?", tok) and i + 1 < len(tokens):
-                if _is_protected_path_target(tokens[i + 1], protected_root_dirs):
+                if not _is_safe_redir_target(tokens[i + 1]) and _is_protected_path_target(tokens[i + 1], protected_root_dirs):
                     return True
         unwrapped = _unwrap_command_tokens(tokens)
         if not unwrapped:
