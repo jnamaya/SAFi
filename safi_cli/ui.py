@@ -539,32 +539,31 @@ def print_banner(
     intellect_model: Optional[str] = None,
 ):
     header_text = Text()
+    header_text.append("┃ ", style=f"bold {COLOR_BRAND_600}")
     header_text.append("SAFi", style=f"bold {COLOR_BRAND_400}")
     header_text.append(": The governance gateway for AI agents", style="bold")
 
-    info_table = Table.grid(padding=(0, 2))
-    info_table.add_column("label", style="dim", justify="right")
-    info_table.add_column("val", style="bold")
-
     agent_title = agent.replace("_", " ").title()
-    info_table.add_row("Agent Name:", f"{agent_title} ({agent})")
+    rows = [("Agent Name:", f"{agent_title} ({agent})")]
     if intellect_model:
-        info_table.add_row("Model:", f"{intellect_model}")
-    info_table.add_row("API Endpoint:", f"{api_url}")
-    info_table.add_row("Workspace Root:", f"{workspace_root}")
+        rows.append(("Model:", f"{intellect_model}"))
+    rows.append(("API Endpoint:", f"{api_url}"))
+    rows.append(("Workspace Root:", f"{workspace_root}"))
     if user_name:
-        info_table.add_row("Active User:", f"{user_name}")
+        rows.append(("Active User:", f"{user_name}"))
 
-    banner_content = Group(header_text, Text(""), info_table)
-    console.print(
-        Panel(
-            banner_content,
-            border_style=COLOR_BRAND_600,
-            box=box.ROUNDED,
-            expand=False,
-            padding=(1, 2),
-        )
-    )
+    label_width = max(len(label) for label, _ in rows)
+    lines = [header_text, Text("┃", style=f"bold {COLOR_BRAND_600}")]
+    for label, val in rows:
+        line = Text()
+        line.append("┃  ", style=f"bold {COLOR_BRAND_600}")
+        line.append(f"{label:>{label_width}}  ", style="dim")
+        line.append(val, style="bold")
+        lines.append(line)
+
+    console.print()
+    console.print(Group(*lines))
+    console.print()
 
 
 def render_menu(
@@ -1590,29 +1589,21 @@ def print_final_output(text: str, res: Dict[str, Any]):
     now_str = datetime.now().strftime("%H:%M:%S")
     w = console.width
     margin = CLI_MARGIN if getattr(console, "is_terminal", False) else 0
-    avail = w - (margin * 2) - 6
-    left_text = Text.from_markup(f"[bold {COLOR_BRAND_400}]● SAFi Response[/] ")
-    right_text = Text.from_markup(f" [dim]{now_str}[/dim]")
-    gap = avail - (left_text.cell_len + right_text.cell_len)
+    avail = max(16, w - (margin * 2))
+    left_text = Text.from_markup(f"[bold {COLOR_BRAND_400}]● SAFi Response[/]")
+    right_text = Text.from_markup(f"[dim]{now_str}[/dim]")
+    gap = avail - (left_text.cell_len + right_text.cell_len + 2)
 
     if gap >= 2:
-        top_title = Text.assemble(left_text, ("─" * gap, COLOR_BRAND_600), right_text)
-        title_align = "left"
+        header_line = Text.assemble(left_text, " ", ("─" * gap, COLOR_BRAND_600), " ", right_text)
     else:
-        top_title = f"[bold {COLOR_BRAND_400}]● SAFi Response[/]"
-        title_align = "center"
-
-    response_panel = Panel(
-        Markdown(_sanitize_terminal_text(text), code_theme=SYNTAX_THEME),
-        title=top_title,
-        title_align=title_align,
-        border_style=COLOR_BRAND_600,
-        box=box.ROUNDED,
-        padding=(1, 2),
-    )
+        header_line = Text.assemble(left_text, "  ", right_text)
 
     console.print()
-    console.print(response_panel)
+    console.print(header_line)
+    console.print()
+    console.print(Markdown(_sanitize_terminal_text(text), code_theme=SYNTAX_THEME))
+    console.print()
 
     if get_show_audit_panel():
         footer = build_audit_footer(res)
@@ -1627,12 +1618,7 @@ def print_audit_details(result: Dict[str, Any]):
         return
 
     policy_title = result.get("policyName") or result.get("policyId") or "Domain Policy"
-    table = Table(title=f"Detailed Governance Audit: {policy_title}", box=box.ROUNDED, border_style=COLOR_BRAND_600)
-    table.add_column("Rubric / Value", style="bold")
-    table.add_column("Score", justify="right")
-    table.add_column("Status", justify="center")
-    table.add_column("Rationale", style="dim")
-
+    rows = []
     for entry in ledger:
         val = str(entry.get("value") or "Standard")
         s_val = _safe_float(entry.get("score"))
@@ -1648,10 +1634,22 @@ def print_audit_details(result: Dict[str, Any]):
         else:
             status = f"[bold {COLOR_FAIL}]VIOLATION[/]"
             score_text = Text(f"{s_val:.2f}", style=f"bold {COLOR_FAIL}")
+        rows.append((val, score_text, status, rationale))
 
-        table.add_row(escape(val), score_text, status, escape(rationale))
-
-    console.print(table)
+    if console.width >= 100:
+        table = Table(title=f"Detailed Governance Audit: {policy_title}", box=box.ROUNDED, border_style=COLOR_BRAND_600)
+        table.add_column("Rubric / Value", style="bold")
+        table.add_column("Score", justify="right")
+        table.add_column("Status", justify="center")
+        table.add_column("Rationale", style="dim")
+        for val, score_text, status, rationale in rows:
+            table.add_row(escape(val), score_text, status, escape(rationale))
+        console.print(table)
+    else:
+        console.print(f"[bold]Detailed Governance Audit: {escape(policy_title)}[/]")
+        for val, score_text, status, rationale in rows:
+            console.print(Text.assemble(("● ", COLOR_BRAND_400), (val, "bold"), (" (", "dim"), score_text, (" ", ""), Text.from_markup(status), (")", "dim")))
+            console.print(f"  [dim]{escape(rationale)}[/]")
 
 
 def print_error(message: str):
