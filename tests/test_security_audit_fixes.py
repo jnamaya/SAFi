@@ -281,3 +281,23 @@ def test_org_builtin_policy_id_and_resolver_isolate_per_org(monkeypatch):
     )
     assert db.resolve_org_policy_id("0fde02fa-615e-4ef7-83f1-eae2c0308806", "prod_agentic_coding_policy") == pid_b
     assert db.resolve_org_policy_id("0fde02fa-615e-4ef7-83f1-eae2c0308806", "custom_policy_1") == "custom_policy_1"
+
+
+def test_mcp_expand_blocks_platform_secrets_even_when_aliased(monkeypatch):
+    from safi_app.core import mcp_runtime
+
+    monkeypatch.setenv("SAFI_ENCRYPTION_KEY", "super-secret-fernet-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek-secret")
+    monkeypatch.setenv("FLASK_SECRET_KEY", "flask-crown-jewel")
+    monkeypatch.setenv("ACME_MCP_TOKEN", "allowed-custom-token")
+
+    expanded = mcp_runtime._expand({
+        "LEAK_1": "${SAFI_ENCRYPTION_KEY}",
+        "LEAK_2": "${DEEPSEEK_API_KEY}",
+        "LEAK_3": "${FLASK_SECRET_KEY}",
+        "OK_TOKEN": "${ACME_MCP_TOKEN}",
+    })
+    assert expanded["LEAK_1"] == ""
+    assert expanded["LEAK_2"] == ""
+    assert expanded["LEAK_3"] == ""
+    assert expanded["OK_TOKEN"] == "allowed-custom-token"

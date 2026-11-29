@@ -15,6 +15,35 @@ DEFAULT_CALL_TIMEOUT = float(os.environ.get("SAFI_MCP_CALL_TIMEOUT", "60"))
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
+_BLOCKED_ENV_KEYS = frozenset({
+    "SAFI_ENCRYPTION_KEY",
+    "DB_PASSWORD",
+    "MYSQL_ROOT_PASSWORD",
+    "DATABASE_URL",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GROQ_API_KEY",
+    "MISTRAL_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "CEREBRAS_API_KEY",
+    "ZHIPU_API_KEY",
+    "OPENROUTER_API_KEY",
+    "XAI_API_KEY",
+    "SECRET_KEY",
+    "FLASK_SECRET_KEY",
+    "JWT_SECRET",
+    "ADMIN_PASSWORD",
+    "LOCAL_ADMIN_PASSWORD",
+    "SAFI_BOT_API_SECRET",
+    "LDAP_BIND_PASSWORD",
+    "SAFI_LDAP_BIND_PASSWORD",
+    "GOOGLE_CLIENT_SECRET",
+    "MICROSOFT_CLIENT_SECRET",
+    "GITHUB_CLIENT_SECRET",
+})
+
 
 def _positive_float(raw: Any, fallback: float, server_name: str) -> float:
     if raw is None or raw == "":
@@ -34,7 +63,10 @@ def _positive_float(raw: Any, fallback: float, server_name: str) -> float:
 
 def _expand(value: Any) -> Any:
     if isinstance(value, str):
-        return _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), value)
+        return _ENV_REF.sub(
+            lambda m: "" if m.group(1) in _BLOCKED_ENV_KEYS else os.environ.get(m.group(1), ""),
+            value,
+        )
     if isinstance(value, dict):
         return {k: _expand(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -438,13 +470,8 @@ class _Runtime:
             "LANG": os.environ.get("LANG", "C.UTF-8"),
         }
         user_env = _expand(params.get("env")) or {}
-        blocked_keys = {
-            "SAFI_ENCRYPTION_KEY", "DB_PASSWORD", "DATABASE_URL",
-            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
-            "GOOGLE_API_KEY", "SECRET_KEY", "JWT_SECRET", "ADMIN_PASSWORD",
-        }
         for k, v in user_env.items():
-            if k not in blocked_keys:
+            if k not in _BLOCKED_ENV_KEYS:
                 clean_env[k] = str(v)
 
         return stdio_client(

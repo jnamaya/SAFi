@@ -41,8 +41,7 @@ def resolve_api_key_identity(
         if cli_uid:
             u_det = db.get_user_details(cli_uid)
             is_shared_policy = bool(
-                policy.get("is_demo")
-                or str(policy_id).startswith(("prod_", "demo_"))
+                policy.get("is_demo") and not policy.get("org_id")
             )
             if u_det and (is_shared_policy or u_det.get("org_id") == policy.get("org_id")):
                 return (
