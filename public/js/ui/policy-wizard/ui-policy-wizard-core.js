@@ -393,12 +393,15 @@ function updateProgress() {
     document.getElementById('pw-back-btn').disabled = currentStep === 1 || currentStep > TOTAL_STEPS;
 
     const nextBtn = document.getElementById('pw-next-btn');
+    nextBtn.disabled = false;
     nextBtn.innerText = currentStep === TOTAL_STEPS
         ? (policyData.policy_id ? 'Save Changes' : 'Create Policy')
         : 'Next';
 
     const saveBtn = document.getElementById('pw-save-btn');
     if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerText = 'Save Changes';
         if (policyData.policy_id && currentStep < TOTAL_STEPS) saveBtn.classList.remove('hidden');
         else saveBtn.classList.add('hidden');
     }
