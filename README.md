@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Demo](https://img.shields.io/badge/Live%20Demo-Try%20It-brightgreen)](https://safi.selfalignmentframework.com)
-[![Hardware Appliance](https://img.shields.io/badge/Hardware%20Appliance-runsafi.com-16a34a)](https://runsafi.com)
+[![SAFi Core](https://img.shields.io/badge/SAFi%20Core-runsafi.com-16a34a)](https://runsafi.com)
 
 > Enforce written policies in real time, govern every tool call, and keep a tamper-evident audit trail of what your AI agents do.
 
@@ -20,7 +20,7 @@
 ## Table of Contents
 
 - [Client-Server Architecture](#client-server-architecture)
-- [Quick Start — Install SAFi](#quick-start--install-safi)
+- [Quick Start: Install SAFi](#quick-start-install-safi)
   - [1. Install the SAFi CLI (`safi-cli`)](#1-install-the-safi-cli-safi-cli)
   - [2. Self-Host the SAFi Server (Docker)](#2-self-host-the-safi-server-docker)
   - [3. Prefer a Turnkey Hardware Appliance?](#3-prefer-a-turnkey-hardware-appliance)
@@ -34,7 +34,7 @@
 - [For Developers](#for-developers)
 - [Releases](#releases)
 - [License & Governance](#license--governance)
-- [About the Author](#about-the-author)
+
 
 ---
 
@@ -52,9 +52,9 @@ If you are an IT professional, think of SAFi as a **domain controller** for AI a
 
 ---
 
-## Quick Start — Install SAFi
+## Quick Start: Install SAFi
 
-You can test **`safi-cli`** in under two minutes against the [live demo server](https://safi.selfalignmentframework.com) — or self-host the entire SAFi governance server on your own machine with Docker.
+You can test **`safi-cli`** in under two minutes against the [live demo server](https://safi.selfalignmentframework.com), or self-host the entire SAFi governance server on your own machine with Docker.
 
 ### 1. Install the SAFi CLI (`safi-cli`)
 
@@ -74,7 +74,7 @@ curl -sSL https://runsafi.com/install.sh | bash
 ```bash
 safi --setup
 ```
-1. Enter your SAFi server URL — use **`https://safi.selfalignmentframework.com`** to try the live demo immediately, or your own self-hosted / appliance URL (e.g., `https://192.168.1.200`).
+1. Enter your SAFi server URL. Use **`https://safi.selfalignmentframework.com`** to try the live demo immediately, or your own self-hosted / appliance URL (e.g., `https://192.168.1.200`).
 2. Sign in with a **local account**, type **`sso`** for Google/Microsoft browser login, or press **Enter** to paste a Policy API key (`sk-safi-...`).
 3. Start issuing tasks directly from your project directory. Use `/agents` to switch agents, `/models` to switch AI models, and `/audit` to inspect the full governance ledger for any turn.
 
@@ -82,7 +82,7 @@ safi --setup
 
 ### 2. Self-Host the SAFi Server (Docker)
 
-The fastest way to run your own SAFi governance server locally. Includes MySQL — no external database needed.
+The fastest way to run your own SAFi governance server locally. Includes MySQL; no external database needed.
 
 ```bash
 # 1. Clone and enter the repo
@@ -96,21 +96,21 @@ python3 scripts/setup.py
 docker compose up
 ```
 
-The setup wizard asks four things — what the instance is for, which AI provider you want to use, what port and URL to serve on, and an admin email — then writes a complete `.env` with freshly generated session, encryption, and database secrets. It needs nothing beyond Python 3 and Docker.
+The setup wizard asks four things: what the instance is for, which AI provider to use, what port and URL to serve on, and an admin email. It then writes a complete `.env` with freshly generated session, encryption, and database secrets. It needs nothing beyond Python 3 and Docker.
 
 **Supported AI Providers (out of the box):** Local models (`llama.cpp` / OpenAI-compatible), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `CEREBRAS_API_KEY`, and `ZHIPU_API_KEY`.
 
 ---
 
-### 3. Prefer a Turnkey Hardware Appliance?
+### 3. Prefer SAFi Core, the Turnkey Appliance?
 
-The **SAFi Appliance** ([runsafi.com](https://runsafi.com)) brings software engineering, systems administration, and security agents into your organization on dedicated on-premise hardware — powered by local AI models and governed by SAFi:
+**SAFi Core** ([runsafi.com](https://runsafi.com)) brings software engineering, systems administration, and security agents into your organization on dedicated on-premise hardware — powered by local AI models and governed by SAFi:
 
 - **15-Minute Plug-and-Play Setup:** Connect power and Ethernet, log into the web portal, and pair `safi-cli` ([Quick Start Guide](https://runsafi.com/start)).
-- **Zero Cloud Liability & True Air-Gap:** Your data, credentials, and IP never leave your physical network. Pull the network cable and all models, agents, and governance tools still run 100% locally.
-- **3 Pre-Loaded Local Reasoning Models:** Ships ready on day one with **Qwen 27B**, **GPT-OSS 20B**, and **Gemma 4 (26B)** — zero cloud API keys or token meters, with zero artificial refusals on legitimate IT diagnostics (optional bring-your-own-key cloud providers supported).
+- **No Cloud Dependency / Runs Fully Offline:** Your data, credentials, and IP never leave your physical network. Pull the network cable and all models, agents, and governance tools still run 100% locally.
+- **3 Pre-Loaded Local Reasoning Models:** Ships ready on day one with **Qwen 27B**, **GPT-OSS 20B**, and **Gemma 3 (27B)** — zero cloud API keys or token meters (optional bring-your-own-key cloud providers supported). *Verify model list against the current appliance spec before publishing.*
 - **Pre-Loaded IT Agent Triad:** **Software Engineering**, **Systems Administration**, and **Security** agents operating inside your written policies with OS-level sandboxes (Linux `bubblewrap` / macOS `sandbox-exec`) and a tamper-evident local audit trail (plus unlimited custom agents via the web portal).
-- **Predictable Economics:** Whisper-quiet edge hardware (high-bandwidth unified memory, 16-Core / 32-Thread CPU with dedicated AI acceleration, 1 TB NVMe SSD, 2.5 GbE + Wi-Fi 7, <120W) — **$4,500 one-time**, zero cloud token bills, with a 1-year advance-replacement warranty.
+- **Predictable Economics:** Whisper-quiet edge hardware (high-bandwidth unified memory, 16-Core / 32-Thread CPU with dedicated AI acceleration, 1 TB NVMe SSD, 2.5 GbE + Wi-Fi 7, <120W) — one-time hardware purchase, zero cloud token bills. See [runsafi.com](https://runsafi.com) for current pricing.
 
 ---
 
@@ -216,19 +216,12 @@ SAFi ships on a **12-week (quarterly) release cadence**. For production, install
 
 ## License & Governance
 
-SAFi is licensed under [AGPL-3.0](LICENSE), with a Section 7 exception that keeps an organization's own charter, policies, tools, branding, and data fully private — the copyleft applies to the Core Loop, not to what you configure on top of it.
+SAFi is licensed under [AGPL-3.0](LICENSE), with a Section 7 exception that keeps an organization's own charter, policies, tools, branding, and data fully private. The copyleft applies to the Core Loop, not to what you configure on top of it.
 
 - **[SAFi License & Governance Agreement](docs/SAFi%20License%20%26%20Governance%20Agreement.md)**
-- **Verify a deployment:** `python scripts/verify_integrity.py` — recomputes the Core Loop's TCB Fingerprint against the release manifest and checks structural invariants.
-- **[The SAF License](https://selfalignmentframework.com/license/)** — the philosophy and framework are free to use with attribution.
+- **Verify a deployment:** `python scripts/verify_integrity.py` recomputes the Core Loop's TCB Fingerprint against the release manifest and checks structural invariants.
+- **[The SAF License](https://selfalignmentframework.com/license/)**: the philosophy and framework are free to use with attribution.
 
 ---
 
-## About the Author
 
-**Nelson Amaya** is a Cloud & Infrastructure IT Director with more than 22 years of experience in the IT industry, and the architect of SAFi.
-
-- **Read the Philosophy:** [selfalignmentframework.com](https://selfalignmentframework.com)
-- **Connect on LinkedIn:** [linkedin.com/in/amayanelson](https://www.linkedin.com/in/amayanelson/)
-- **Follow on X:** [@nelsonamaya_](https://x.com/nelsonamaya_)
-- **Follow on Reddit:** [u/forevergeeks](https://www.reddit.com/user/forevergeeks/)
