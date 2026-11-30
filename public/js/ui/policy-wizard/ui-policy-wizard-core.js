@@ -4,10 +4,10 @@ import * as ui from '../ui.js';
 import { renderDefinitionStep, validateDefinitionStep }       from './ui-policy-wizard-step1.js?v=20261128.1';
 import { renderConstitutionStep, validateConstitutionStep }   from './ui-policy-wizard-step2.js?v=20261128.1';
 import { renderScopeStep, validateScopeStep }                 from './ui-policy-wizard-step3.js?v=20261128.1';
-import { renderValuesStep, validateValuesStep }               from './ui-policy-wizard-step4.js?v=20261128.1';
+import { renderValuesStep, validateValuesStep }               from './ui-policy-wizard-step4.js?v=20261130.1';
 import { renderWillStep, validateWillStep }                   from './ui-policy-wizard-step5.js?v=20261117.3';
 import { renderGovernanceStep, validateGovernanceStep }       from './ui-policy-wizard-governance.js?v=20260928.1';
-import { renderSuccessStep }                                  from './ui-policy-wizard-success.js?v=20261128.1';
+import { renderSuccessStep }                                  from './ui-policy-wizard-success.js?v=20261130.1';
 
 let currentStep = 1;
 const TOTAL_STEPS = 6;
