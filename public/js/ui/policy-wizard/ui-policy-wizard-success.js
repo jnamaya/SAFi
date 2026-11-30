@@ -142,7 +142,7 @@ export function renderSuccessStep(container, policyData, generatedCredentials) {
 
              <!-- Teams Integration Code -->
              <div class="border border-gray-200 dark:border-neutral-700 rounded-xl overflow-hidden">
-                 <button class="w-full flex items-center justify-between p-4 bg-gray-50 dark:bg-neutral-800 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors" onclick="document.getElementById('teams-code-block').classList.toggle('hidden')">
+                 <button type="button" id="btn-toggle-teams-code" class="w-full flex items-center justify-between p-4 bg-gray-50 dark:bg-neutral-800 hover:bg-gray-100 dark:hover:bg-neutral-700 transition-colors">
                      <span class="font-bold text-gray-700 dark:text-gray-200 flex items-center gap-2">
                         <svg class="w-5 h-5 text-[#464EB8]" fill="currentColor" viewBox="0 0 24 24"><path d="M12.5 12a.5.5 0 011 0v3.5a.5.5 0 01-1 0V12zm-3 0a.5.5 0 011 0v3.5a.5.5 0 01-1 0V12zm6 0a.5.5 0 011 0v3.5a.5.5 0 01-1 0V12z" /><path fill-rule="evenodd" d="M2.203 5.488A2.003 2.003 0 014.12 4h15.76a2.003 2.003 0 011.917 1.488l.006.024.004.024C23.006 8.526 21.6 13.905 17.062 17.5a2.004 2.004 0 01-1.25.438H8.188a2.004 2.004 0 01-1.25-.438C2.4 13.905.994 8.526 1.193 5.536l.004-.024.006-.024zm9.797 4.012a4.5 4.5 0 100 9 4.5 4.5 0 000-9z" /></svg>
                         Microsoft Teams Bot Example (Python)
@@ -250,9 +250,22 @@ if __name__ == "__main__":
         </div>
 
         <div class="mt-8 pt-6 border-t border-gray-200 dark:border-neutral-700 text-center mb-10 pb-10">
-             <button onclick="window.location.reload()" class="px-8 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold shadow-lg transition-transform hover:scale-105">Finish Setup</button>
+             <button type="button" id="btn-finish-setup" class="px-8 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold shadow-lg transition-transform hover:scale-105">Finish Setup</button>
         </div>
     `;
+
+    const toggleTeamsBtn = document.getElementById('btn-toggle-teams-code');
+    if (toggleTeamsBtn) {
+        toggleTeamsBtn.addEventListener('click', () => {
+            const block = document.getElementById('teams-code-block');
+            if (block) block.classList.toggle('hidden');
+        });
+    }
+
+    const finishBtn = document.getElementById('btn-finish-setup');
+    if (finishBtn) {
+        finishBtn.addEventListener('click', () => window.location.reload());
+    }
 
     const copyBtn = document.getElementById('btn-copy-key');
     if (copyBtn) {

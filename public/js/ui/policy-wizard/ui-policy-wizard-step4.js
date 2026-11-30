@@ -174,7 +174,7 @@ function renderValuesList(policyData) {
                 <input type="text" id="${nameId}" class="flex-1 font-bold text-lg bg-transparent border-b border-transparent hover:border-gray-300 focus:border-green-500 outline-none text-gray-900 dark:text-white placeholder-gray-400 px-1 py-1 transition-all" 
                     value="${escapeHtml(v.name || v.value || '')}" placeholder="e.g. Data Privacy, Accuracy, Regulatory Compliance">
                     
-                <button class="text-gray-400 hover:text-red-500 p-2 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition-all" onclick="window.removePolicyValue(${idx})">
+                <button type="button" id="pw-remove-val-${idx}" class="text-gray-400 hover:text-red-500 p-2 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition-all">
                      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
             </div>
@@ -185,7 +185,7 @@ function renderValuesList(policyData) {
             <div class="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-gray-100 dark:border-neutral-700">
                 <div class="flex items-center gap-3">
                     ${rubricBadge}
-                    <button class="text-sm font-semibold text-green-600 dark:text-green-400 hover:underline" onclick="document.getElementById('rubric-container-${idx}').classList.toggle('hidden')">
+                    <button type="button" id="pw-toggle-rubric-${idx}" class="text-sm font-semibold text-green-600 dark:text-green-400 hover:underline">
                         View/Edit Rubric
                     </button>
                 </div>
@@ -218,8 +218,22 @@ function renderValuesList(policyData) {
         `;
         list.appendChild(card);
 
-        card.querySelector(`#${nameId}`).addEventListener('change', (e) => policyData.values[idx].name = e.target.value);
-        card.querySelector(`#${descId}`).addEventListener('change', (e) => policyData.values[idx].description = e.target.value);
+        card.querySelector(`#${nameId}`).addEventListener('input', (e) => policyData.values[idx].name = e.target.value);
+        card.querySelector(`#${descId}`).addEventListener('input', (e) => policyData.values[idx].description = e.target.value);
+        const removeBtn = card.querySelector(`#pw-remove-val-${idx}`);
+        if (removeBtn) {
+            removeBtn.addEventListener('click', () => {
+                policyData.values.splice(idx, 1);
+                renderValuesList(policyData);
+            });
+        }
+        const toggleRubricBtn = card.querySelector(`#pw-toggle-rubric-${idx}`);
+        if (toggleRubricBtn) {
+            toggleRubricBtn.addEventListener('click', () => {
+                const container = card.querySelector(`#rubric-container-${idx}`);
+                if (container) container.classList.toggle('hidden');
+            });
+        }
 
         const rowsContainer = document.getElementById(`rubric-rows-${idx}`);
 
@@ -235,7 +249,7 @@ function renderValuesList(policyData) {
 
             const getCriteria = (targetScore) => {
                 const item = guide.find(g => Math.abs(g.score - targetScore) < 0.1);
-                return item ? (item.criteria || item.descriptor || '') : '';
+                return item ? (item.criteria || item.descriptor || item.description || '') : '';
             };
 
             const updateCriteria = (targetScore, text) => {
@@ -275,7 +289,7 @@ function renderValuesList(policyData) {
                 `;
 
                 const input = row.querySelector('textarea');
-                input.addEventListener('change', (e) => {
+                input.addEventListener('input', (e) => {
                     updateCriteria(def.score, e.target.value);
                 });
 
