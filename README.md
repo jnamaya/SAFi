@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python&logoColor=white)](requirements.txt)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
-[![Demo](https://img.shields.io/badge/Live%20Demo-Try%20It-brightgreen)](https://safi.selfalignmentframework.com)
+[![Demo](https://img.shields.io/badge/Live%20Demo-Try%20It-brightgreen)](https://demo.runsafi.com)
 [![SAFi Core](https://img.shields.io/badge/SAFi%20Core-runsafi.com-16a34a)](https://runsafi.com)
 
 > Enforce written policies in real time, govern every tool call, and keep a tamper-evident audit trail of what your AI agents do.
@@ -54,7 +54,7 @@ If you are an IT professional, think of SAFi as a **domain controller** for AI a
 
 ## Quick Start: Install SAFi
 
-You can test **`safi-cli`** in under two minutes against the [live demo server](https://safi.selfalignmentframework.com), or self-host the entire SAFi governance server on your own machine with Docker.
+You can test **`safi-cli`** in under two minutes against the [live demo server](https://demo.runsafi.com), or self-host the entire SAFi governance server on your own machine with Docker.
 
 ### 1. Install the SAFi CLI (`safi-cli`)
 
@@ -74,7 +74,7 @@ curl -sSL https://runsafi.com/install.sh | bash
 ```bash
 safi --setup
 ```
-1. Enter your SAFi server URL. Use **`https://safi.selfalignmentframework.com`** to try the live demo immediately, or your own self-hosted / appliance URL (e.g., `https://192.168.1.200`).
+1. Enter your SAFi server URL. Use **`https://demo.runsafi.com`** to try the live demo immediately, or your own self-hosted / appliance URL (e.g., `https://192.168.1.200`).
 2. Sign in with a **local account**, type **`sso`** for Google/Microsoft browser login, or press **Enter** to paste a Policy API key (`sk-safi-...`).
 3. Start issuing tasks directly from your project directory. Use `/agents` to switch agents, `/models` to switch AI models, and `/audit` to inspect the full governance ledger for any turn.
 
