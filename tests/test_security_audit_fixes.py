@@ -347,9 +347,14 @@ def test_safi_cli_bash_uses_env_allowlist_for_non_sysadmin(monkeypatch, tmp_path
 
     out_se = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="software_engineer")
     assert "safi_secret_key" not in out_se
-    assert "SSH_AUTH_SOCK" not in out_se
+    assert "SSH_AUTH_SOCK=/run/user/1000/ssh.sock" in out_se
     assert "DATABASE_URL" not in out_se
     assert "PATH=" in out_se
+
+    out_sec = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="security_engineer")
+    assert "safi_secret_key" not in out_sec
+    assert "SSH_AUTH_SOCK" not in out_sec
+    assert "DATABASE_URL" not in out_sec
 
     out_sa = tools.execute_tool("bash", {"command": "env"}, tmp_path, agent="sysadmin")
     assert "SSH_AUTH_SOCK=/run/user/1000/ssh.sock" in out_sa

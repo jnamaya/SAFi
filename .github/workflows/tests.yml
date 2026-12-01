@@ -227,8 +227,11 @@ jobs:
 
           env_out = tools.execute_tool("bash", {"command": "env"}, ws, agent="software_engineer")
           assert "safi_env_secret_abc" not in env_out, f"leaked SAFI_API_KEY: {env_out}"
-          assert "SSH_AUTH_SOCK" not in env_out, f"leaked SSH_AUTH_SOCK: {env_out}"
+          assert "SSH_AUTH_SOCK=/tmp/fake_ssh_agent.sock" in env_out, f"software_engineer missing SSH_AUTH_SOCK: {env_out}"
           assert "DATABASE_URL" not in env_out, f"leaked DATABASE_URL: {env_out}"
+
+          sec_env_out = tools.execute_tool("bash", {"command": "env"}, ws, agent="security_engineer")
+          assert "SSH_AUTH_SOCK" not in sec_env_out, f"security_engineer leaked SSH_AUTH_SOCK: {sec_env_out}"
 
           sa_escape = home / "safi_sysadmin_escape.txt"
           sa_write = tools.execute_tool("bash", {"command": f"touch '{sa_escape}'"}, ws, agent="sysadmin")

@@ -456,6 +456,27 @@ def _is_sysadmin_agent(agent: Optional[str]) -> bool:
     return bool(agent) and str(agent).strip().lower() == "sysadmin"
 
 
+def _is_software_engineer_agent(agent: Optional[str]) -> bool:
+    return bool(agent) and str(agent).strip().lower() == "software_engineer"
+
+
+def _get_ssh_auth_sock_paths() -> List[str]:
+    raw = (os.environ.get("SSH_AUTH_SOCK") or "").strip()
+    if not raw:
+        return []
+    paths: List[str] = []
+    try:
+        p = Path(raw)
+        if p.exists():
+            paths.append(raw)
+            resolved = str(p.resolve())
+            if resolved not in paths:
+                paths.append(resolved)
+    except OSError:
+        return []
+    return paths
+
+
 def get_tools_for_agent(agent: Optional[str]) -> List[Dict[str, Any]]:
     if not agent:
         return []
@@ -733,6 +754,10 @@ def _build_bwrap_command(
                 "--ro-bind-try", str(ssh_dir / "config"), str(ssh_dir / "config"),
             ])
 
+        if _is_software_engineer_agent(agent):
+            for sock_path in _get_ssh_auth_sock_paths():
+                bwrap_cmd.extend(["--ro-bind-try", sock_path, sock_path])
+
     bwrap_cmd.extend([
         "--bind", ws, ws,
         "--chdir", ws,
@@ -806,6 +831,9 @@ def _build_macos_sandbox_profile(
             ' (remote unix-socket (path-literal "/private/var/run/docker.sock"))'
             f" (remote unix-socket (subpath {_sb_quote(home_str)})))"
         )
+        if _is_software_engineer_agent(agent):
+            for sock_path in _get_ssh_auth_sock_paths():
+                rules.append(f"(allow network-outbound (remote unix-socket (path-literal {_sb_quote(sock_path)})))")
 
         if ws_resolved != home and ws_resolved != Path("/"):
             rules.append(f"(deny file-read-data (subpath {_sb_quote(home_str)}))")
@@ -1232,6 +1260,8 @@ def execute_tool(
                     for k, v in os.environ.items()
                     if k in _allowed_env_keys or k.startswith("LC_")
                 }
+                if _is_software_engineer_agent(agent) and os.environ.get("SSH_AUTH_SOCK"):
+                    clean_env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
             home_bin = str(Path.home() / ".local" / "bin")
             cur_path = clean_env.get("PATH", "")
             path_parts = cur_path.split(os.pathsep) if cur_path else []
