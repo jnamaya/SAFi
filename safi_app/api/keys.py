@@ -25,7 +25,11 @@ def key_ok(key: str) -> bool:
 def internal_key_state():
     key = request.headers.get("X-Internal-Key", "")
     ok = key_ok(key)
-    enforce = bool(getattr(Config, "SAFI_ENFORCE_INTERNAL_KEY", False))
+    enforce = getattr(Config, "SAFI_ENFORCE_INTERNAL_KEY", None)
+    if enforce is None:
+        enforce = bool(configured_keys())
+    else:
+        enforce = bool(enforce)
     if not ok:
         if enforce:
             return False, True

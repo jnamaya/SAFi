@@ -626,7 +626,7 @@ export function displayMessage(sender, text, date = new Date(), messageId = null
         });
 
         messageDiv.innerHTML = `
-      <div class="ai-avatar"><img src="${avatarUrl}" alt="${escapeHtml(profileName || 'AI agent')}" class="w-full h-full"></div>
+      <div class="ai-avatar"><img src="${escapeHtml(avatarUrl || '')}" alt="${escapeHtml(profileName || 'AI agent')}" class="w-full h-full"></div>
       <div class="ai-content-wrapper">
         <div class="chat-bubble cursor-pointer"><div class="meta"></div></div>
       </div>
@@ -674,7 +674,7 @@ export function displayMessage(sender, text, date = new Date(), messageId = null
         <div class="user-content-wrapper">
            <div class="chat-bubble">${fileChipHtml}${final_html}<div class="meta"></div></div>
         </div>
-        <div class="user-avatar"><img src="${avatarUrl}" class="w-full h-full"></div>
+        <div class="user-avatar"><img src="${escapeHtml(avatarUrl)}" class="w-full h-full"></div>
     `;
     }
 

@@ -72,16 +72,16 @@ def _seed_local_admin() -> None:
     email = Config.LOCAL_ADMIN_EMAIL
     username = Config.LOCAL_ADMIN_USERNAME or "admin"
     display_name = username or email or "Local Admin"
-    password_hash = generate_password_hash(Config.LOCAL_ADMIN_PASSWORD)
 
     conn = db.get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, org_id FROM users WHERE id='local_admin'")
+        cursor.execute("SELECT id, org_id, password_hash FROM users WHERE id='local_admin'")
         existing_user = cursor.fetchone()
         org_id = None
         if existing_user:
             org_id = existing_user.get("org_id")
+            has_password = bool(existing_user.get("password_hash"))
             if not org_id:
                 cursor.execute(
                     "SELECT id FROM organizations WHERE name=%s ORDER BY created_at LIMIT 1",
@@ -94,18 +94,35 @@ def _seed_local_admin() -> None:
                         "INSERT INTO organizations (id, name) VALUES (%s, %s)",
                         (org_id, "Local Admin Organization"),
                     )
-                cursor.execute(
-                    "UPDATE users SET email=%s, username=%s, name=%s, password_hash=%s, org_id=%s "
-                    "WHERE id='local_admin'",
-                    (email or None, username, display_name, password_hash, org_id),
-                )
+                if has_password:
+                    cursor.execute(
+                        "UPDATE users SET email=%s, username=%s, name=%s, org_id=%s "
+                        "WHERE id='local_admin'",
+                        (email or None, username, display_name, org_id),
+                    )
+                else:
+                    password_hash = generate_password_hash(Config.LOCAL_ADMIN_PASSWORD)
+                    cursor.execute(
+                        "UPDATE users SET email=%s, username=%s, name=%s, password_hash=%s, org_id=%s "
+                        "WHERE id='local_admin'",
+                        (email or None, username, display_name, password_hash, org_id),
+                    )
             else:
-                cursor.execute(
-                    "UPDATE users SET email=%s, username=%s, name=%s, password_hash=%s "
-                    "WHERE id='local_admin'",
-                    (email or None, username, display_name, password_hash),
-                )
+                if has_password:
+                    cursor.execute(
+                        "UPDATE users SET email=%s, username=%s, name=%s "
+                        "WHERE id='local_admin'",
+                        (email or None, username, display_name),
+                    )
+                else:
+                    password_hash = generate_password_hash(Config.LOCAL_ADMIN_PASSWORD)
+                    cursor.execute(
+                        "UPDATE users SET email=%s, username=%s, name=%s, password_hash=%s "
+                        "WHERE id='local_admin'",
+                        (email or None, username, display_name, password_hash),
+                    )
         else:
+            password_hash = generate_password_hash(Config.LOCAL_ADMIN_PASSWORD)
             cursor.execute(
                 "SELECT id FROM organizations WHERE name=%s ORDER BY created_at LIMIT 1",
                 ("Local Admin Organization",),

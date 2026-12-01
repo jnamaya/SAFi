@@ -13,7 +13,7 @@ services:
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -u root --silent"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -60,23 +60,9 @@ services:
       # RAG indexes persist across rebuilds; the entrypoint auto-builds the
       # small `safi` knowledge base here on first boot if it's missing.
       - vector_store:/app/vector_store
-      # The host git checkout, read-only, so the TCB verify button can report
-      # which branch this deployment is on. The Dockerfile deliberately never
-      # copies .git, so release images stay clean and report no branch.
-      - ./.git:/app/.git:ro
-      # Lab CA that signed the DC's LDAPS certificate (192.168.1.224).
-      # Referenced by SAFI_LDAP_TLS_CA_FILE=/app/certs/safi-ca.pem in .env.
       - ./certs:/app/certs:ro
-    # The DC's LDAPS cert has SAN DNS:safi-DC1.safi.local (+ IP SAN, which
-    # ldap3 does not check), so the app must connect by hostname. Docker's
-    # embedded DNS can't resolve the lab DC, so pin it here — this survives
-    # container recreation, unlike an /etc/hosts edit.
     extra_hosts:
       - "safi-DC1.safi.local:192.168.1.224"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
     restart: unless-stopped
 
   # ── Retention purge (daily) ──────────────────────────────────────────────────
@@ -210,7 +196,7 @@ services:
       GATEWAY_DB: /app/gateway-data/workspace-gateway.db
       PORT: "8402"
     ports:
-      - "${WORKSPACE_GATEWAY_PORT:-8402}:8402"
+      - "127.0.0.1:${WORKSPACE_GATEWAY_PORT:-8402}:8402"
     volumes:
       - workspace_gateway_data:/app/gateway-data
       - ./logs:/app/logs
@@ -233,7 +219,7 @@ services:
       GATEWAY_DB: /app/gateway-data/graph-gateway.db
       PORT: "8403"
     ports:
-      - "${GRAPH_GATEWAY_PORT:-8403}:8403"
+      - "127.0.0.1:${GRAPH_GATEWAY_PORT:-8403}:8403"
     volumes:
       - graph_gateway_data:/app/gateway-data
       - ./logs:/app/logs

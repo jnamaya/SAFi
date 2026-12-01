@@ -405,7 +405,7 @@ function _buildAboutMeSection() {
                 maxlength="500"
                 placeholder="e.g. I'm a product manager at a fintech startup in Miami. I like concise, practical answers and I'm always working on a side project."
                 class="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm text-neutral-800 dark:text-neutral-200 resize-none focus:outline-none focus:ring-2 focus:ring-green-500 placeholder-neutral-400"
-            >${DOMPurify.sanitize(val)}</textarea>
+            >${escapeHtml(val)}</textarea>
             <div class="text-right text-xs text-neutral-400 mt-1">
                 <span id="about-me-char-count">${val.length}</span> / 500
             </div>

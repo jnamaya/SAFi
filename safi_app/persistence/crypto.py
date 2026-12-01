@@ -44,13 +44,13 @@ def decrypt_value(value):
     if not is_token(value):
         return value
     if not is_enabled():
-        logger.warning("Encrypted value read while SAFI_ENCRYPTION_KEY is unset — returning ciphertext")
-        return value
+        logger.warning("Encrypted value read while SAFI_ENCRYPTION_KEY is unset; returning None")
+        return None
     try:
         return _get_fernet().decrypt(value.encode("ascii")).decode("utf-8")
     except InvalidToken:
-        logger.warning("Stored value failed decryption (wrong/rotated-out key?) — returning raw value")
-        return value
+        logger.warning("Stored value failed decryption (wrong/rotated-out key?); returning None")
+        return None
 
 
 def decrypt_fields(row: Optional[dict], fields: Sequence[str]) -> Optional[dict]:

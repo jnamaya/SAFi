@@ -204,44 +204,66 @@ async function postWithQueue(urlOrRequest, body, method = 'POST', headers = {}, 
   }
 }
 
+function _stripSensitiveHeaders(headers) {
+  if (!headers || typeof headers !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const low = k.toLowerCase();
+    if (low === 'authorization' || low === 'cookie' || low === 'x-api-key' || low === 'x-internal-key') {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 async function queueRequest(parts) {
   const queue = await loadQueue();
   queue.push({
     url: parts.url,
     method: parts.method,
-    headers: parts.headers,
+    headers: _stripSensitiveHeaders(parts.headers),
     body: parts.body,
     timestamp: Date.now()
   });
   await saveQueue(queue);
 }
 
+let _flushInFlight = false;
+
 async function flushQueue() {
-  if (!isOnline || !offlineAllowed) return;
+  if (!isOnline || !offlineAllowed || _flushInFlight) return;
+  _flushInFlight = true;
+  try {
+    let queue = await loadQueue();
+    if (!queue.length) return;
 
-  let queue = await loadQueue();
-  if (!queue.length) return;
-
-  const remaining = [];
-  for (const item of queue) {
-    try {
-      const res = await fetch(item.url, {
-        method: item.method,
-        headers: item.headers,
-        body: item.body
-      });
-      if (!res.ok) {
-        if (res.status >= 400 && res.status < 500) {
-          console.warn(`[OfflineManager] Discarding failed queue item (Status ${res.status}): ${item.url}`);
-        } else {
-          remaining.push(item);
+    const remaining = [];
+    for (const item of queue) {
+      const retries = Number(item.retries || 0);
+      if (retries >= 5) continue;
+      try {
+        const res = await fetch(item.url, {
+          method: item.method,
+          headers: _stripSensitiveHeaders(item.headers),
+          body: item.body,
+          credentials: 'include'
+        });
+        if (!res.ok) {
+          if (res.status >= 400 && res.status < 500) {
+            console.warn(`[OfflineManager] Discarding failed queue item (Status ${res.status}): ${item.url}`);
+          } else {
+            remaining.push({ ...item, retries: retries + 1 });
+          }
         }
+      } catch {
+        remaining.push({ ...item, retries: retries + 1 });
       }
-    } catch {
-      remaining.push(item);
     }
+    await saveQueue(remaining);
+  } finally {
+    _flushInFlight = false;
   }
-  await saveQueue(remaining);
 }
 
 

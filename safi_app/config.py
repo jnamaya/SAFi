@@ -221,8 +221,12 @@ class Config:
     SAFI_INTERNAL_KEYS = [k.strip() for k in
                           os.environ.get("SAFI_INTERNAL_KEYS", "").split(",")
                           if k.strip()]
-    SAFI_ENFORCE_INTERNAL_KEY = os.environ.get(
-        "SAFI_ENFORCE_INTERNAL_KEY", "0").strip() in ("1", "true", "yes")
+    _enforce_internal_raw = os.environ.get("SAFI_ENFORCE_INTERNAL_KEY")
+    SAFI_ENFORCE_INTERNAL_KEY = (
+        None
+        if _enforce_internal_raw is None
+        else _enforce_internal_raw.strip().lower() in ("1", "true", "yes")
+    )
 
     TENANCY_MODE = _resolve_tenancy_mode(os.environ.get("SAFI_TENANCY_MODE", "single"))
 

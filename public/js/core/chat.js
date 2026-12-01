@@ -4,6 +4,7 @@ import * as uiAuthSidebar from '../ui/ui-auth-sidebar.js';
 import * as uiMessages from '../ui/ui-messages.js';
 import { openConversationShareDialog, openProjectShareDialog } from '../ui/ui-share-dialog.js';
 import * as cache from './cache.js';
+import { escapeHtml } from './utils.js';
 export let currentConversationId = null;
 let convoToRename = { id: null, oldTitle: null };
 let convoToDelete = null;
@@ -103,7 +104,7 @@ function _renderFileChips() {
                 <span class="text-[9px] font-bold leading-none mt-0.5 ${cfg.text}">${cfg.label}</span>
             </div>
             <div class="flex flex-col min-w-0 flex-1">
-                <span class="text-sm font-medium text-neutral-800 dark:text-neutral-100 truncate leading-snug">${file.name}</span>
+                <span class="text-sm font-medium text-neutral-800 dark:text-neutral-100 truncate leading-snug">${escapeHtml(file.name)}</span>
                 <span class="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5">${sizeStr}</span>
             </div>
             <button type="button" class="remove-file-btn shrink-0 p-1 rounded-lg text-neutral-300 dark:text-neutral-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"

@@ -850,20 +850,23 @@ export function updateActiveProfileChip(profileNameOrObject) {
 
   const textLabel = "Agent:";
 
+  const safeAvatarUrl = escapeHtml(avatarUrl || '');
+  const safeProfileName = escapeHtml(profileNameText || '');
+
   if (ui.elements.activeProfileChip) {
     ui.elements.activeProfileChip.classList.add('flex', 'items-center', 'gap-2');
     ui.elements.activeProfileChip.innerHTML = `
       <span class="truncate flex-shrink-0">${textLabel}</span>
-      <img src="${avatarUrl}" alt="${profileNameText} Avatar" class="w-5 h-5 rounded-md flex-shrink-0 object-cover">
-      <span class="truncate">${profileNameText}</span>
+      <img src="${safeAvatarUrl}" alt="${safeProfileName} Avatar" class="w-5 h-5 rounded-md flex-shrink-0 object-cover">
+      <span class="truncate">${safeProfileName}</span>
     `;
   }
 
   if (ui.elements.activeProfileChipMobile) {
     ui.elements.activeProfileChipMobile.classList.add('flex', 'items-center', 'gap-2', 'mx-auto', 'justify-center');
     ui.elements.activeProfileChipMobile.innerHTML = `
-      <img src="${avatarUrl}" alt="${profileNameText} Avatar" class="w-4 h-4 rounded-lg flex-shrink-0 object-cover">
-      <span class="font-semibold truncate">${profileNameText}</span>
+      <img src="${safeAvatarUrl}" alt="${safeProfileName} Avatar" class="w-4 h-4 rounded-lg flex-shrink-0 object-cover">
+      <span class="font-semibold truncate">${safeProfileName}</span>
     `;
   }
 
