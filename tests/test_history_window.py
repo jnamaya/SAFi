@@ -80,8 +80,8 @@ class ConfigSurface(unittest.TestCase):
         self.assertIn('os.environ.get("SAFI_HISTORY_TURNS"', CONFIG)
         self.assertIn('os.environ.get("SAFI_HISTORY_MAX_CHARS"', CONFIG)
 
-    def test_the_default_depth_is_three_pairs(self):
-        self.assertRegex(CONFIG, r'SAFI_HISTORY_TURNS",\s*"3"')
+    def test_the_default_depth_is_ten_pairs(self):
+        self.assertRegex(CONFIG, r'SAFI_HISTORY_TURNS",\s*"10"')
 
     def test_all_is_accepted_as_a_word(self):
         self.assertIn('"all", "unlimited", "-1"', CONFIG)

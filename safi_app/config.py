@@ -409,8 +409,8 @@ class Config:
     MAX_AUDIO_SIZE_MB = int(os.environ.get("SAFI_MAX_AUDIO_MB", "10"))
     WHISPER_TIMEOUT_SECONDS = int(os.environ.get("SAFI_WHISPER_TIMEOUT", "120"))
 
-    _raw_history_turns = os.environ.get("SAFI_HISTORY_TURNS", "3").strip().lower()
-    HISTORY_TURNS = 0 if _raw_history_turns in ("all", "unlimited", "-1") else int(_raw_history_turns or 3)
+    _raw_history_turns = os.environ.get("SAFI_HISTORY_TURNS", "10").strip().lower()
+    HISTORY_TURNS = 0 if _raw_history_turns in ("all", "unlimited", "-1") else int(_raw_history_turns or 10)
     HISTORY_MAX_CHARS = int(os.environ.get("SAFI_HISTORY_MAX_CHARS", "40000"))
 
     _raw_max_context = os.environ.get("SAFI_MAX_CONTEXT_CHARS", "unlimited").strip().lower()

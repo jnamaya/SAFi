@@ -662,7 +662,7 @@ class SAFi:
         return self.executor.submit(ctx.run, fn, *args)
 
     def _resolve_history_window(self) -> tuple:
-        cfg_turns = getattr(self.config, "HISTORY_TURNS", 3)
+        cfg_turns = getattr(self.config, "HISTORY_TURNS", 10)
         cfg_chars = getattr(self.config, "HISTORY_MAX_CHARS", 40000)
         prof = self.profile or {}
 
