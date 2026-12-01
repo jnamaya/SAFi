@@ -207,7 +207,7 @@ SAFi enforces **four organization-scoped roles** (`admin` > `editor` > `auditor`
 
 ## For Developers
 
-Working on the code or building integrations? Start with the **[Developer Guide](docs/DEVELOPER_GUIDE.md)**, the **[Context Window Architecture](docs/CONTEXT_ARCHITECTURE.md)** (how SAFi runs 50+ tool loops on 64k local models without truncating policies), and the **[Governance Artifact Specification](docs/GOVERNANCE_ARTIFACT_SPECIFICATION.md)** (field-by-field contract for per-turn records, conscience ledgers, tool-call entries, hash chain, and integrity stamps).
+Working on the code or building integrations? Start with the **[Developer Guide](docs/DEVELOPER_GUIDE.md)**, the **[Context Window Architecture](docs/CONTEXT_ARCHITECTURE.md)** (how SAFi budgets memory, history, and tool loops inside a 64k local context window), and the **[Governance Artifact Specification](docs/GOVERNANCE_ARTIFACT_SPECIFICATION.md)** (field-by-field contract for per-turn records, conscience ledgers, tool-call entries, hash chain, and integrity stamps).
 
 ---
 
