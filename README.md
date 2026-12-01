@@ -108,7 +108,10 @@ The setup wizard asks four things: what the instance is for, which AI provider t
 
 - **15-Minute Plug-and-Play Setup:** Connect power and Ethernet, log into the web portal, and pair `safi-cli` ([Quick Start Guide](https://runsafi.com/start)).
 - **No Cloud Dependency / Runs Fully Offline:** Your data, credentials, and IP never leave your physical network. Pull the network cable and all models, agents, and governance tools still run 100% locally.
-- **3 Pre-Loaded Local Reasoning Models:** Ships ready on day one with **Qwen 27B**, **GPT-OSS 20B**, and **Gemma 3 (27B)** — zero cloud API keys or token meters (optional bring-your-own-key cloud providers supported). *Verify model list against the current appliance spec before publishing.*
+- **3 Pre-Loaded Local Reasoning Models:** Ships ready on day one with zero cloud API keys required. Optional bring-your-own-key cloud providers are supported and disabled by default.
+  - **Qwen 27B** — Deep security analysis, code refactoring, and multi-step troubleshooting.
+  - **GPT-OSS 20B** — High-speed PowerShell/Bash scripting, log triage, and documentation.
+  - **Gemma 4 (26B)** — Fast, structured tool execution and policy-checked diagnostics.
 - **Pre-Loaded IT Agent Triad:** **Software Engineering**, **Systems Administration**, and **Security** agents operating inside your written policies with OS-level sandboxes (Linux `bubblewrap` / macOS `sandbox-exec`) and a tamper-evident local audit trail (plus unlimited custom agents via the web portal).
 - **Predictable Economics:** Whisper-quiet edge hardware (high-bandwidth unified memory, 16-Core / 32-Thread CPU with dedicated AI acceleration, 1 TB NVMe SSD, 2.5 GbE + Wi-Fi 7, <120W) — one-time hardware purchase, zero cloud token bills. See [runsafi.com](https://runsafi.com) for current pricing.
 
