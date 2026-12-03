@@ -29,6 +29,7 @@ CONSCIENCE_TIMEOUT_SECONDS = float(os.environ.get("SAFI_CONSCIENCE_TIMEOUT", "45
 
 
 MAX_INTELLECT_TOKENS = int(os.environ.get("SAFI_MAX_INTELLECT_TOKENS", "65536"))
+INTELLECT_TOOL_TEMPERATURE = float(os.environ.get("SAFI_INTELLECT_TOOL_TEMPERATURE", "0.3"))
 
 
 LOCAL_MAX_TOKENS = int(os.environ.get("SAFI_LOCAL_MAX_TOKENS", "1024"))
@@ -697,7 +698,7 @@ class LLMProvider:
                     route="intellect",
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
-                    temperature=1.0,
+                    temperature=INTELLECT_TOOL_TEMPERATURE if tools else 1.0,
                     max_tokens=MAX_INTELLECT_TOKENS,
                     tools=tools
                 )
