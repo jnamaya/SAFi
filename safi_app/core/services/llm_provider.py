@@ -1,5 +1,7 @@
 from __future__ import annotations
+import ast
 import os
+import re
 import json
 import logging
 import asyncio
@@ -30,6 +32,101 @@ CONSCIENCE_TIMEOUT_SECONDS = float(os.environ.get("SAFI_CONSCIENCE_TIMEOUT", "45
 
 MAX_INTELLECT_TOKENS = int(os.environ.get("SAFI_MAX_INTELLECT_TOKENS", "65536"))
 INTELLECT_TOOL_TEMPERATURE = float(os.environ.get("SAFI_INTELLECT_TOOL_TEMPERATURE", "0.3"))
+
+_TOOL_RESULT_HEADER_RE = re.compile(
+    r"(?:^|\n\n)TOOL RESULT(?:\s*\[[^\]]+\])?\s*[—-]\s*([A-Za-z0-9_.-]+)\s+called with\s+([^\n]*)\n"
+)
+_TAIL_SECTION_RE = re.compile(
+    r"\n\n(?=\[ACTIVE WORKSPACE SCRATCHPAD|\[TASK STATE|SYSTEM NOTE:|RECENT CONVERSATION|\[RECENT CONVERSATION|Remember:)"
+)
+
+
+def _parse_tool_args_json(raw_args: str) -> str:
+    text = (raw_args or "").strip()
+    if not text:
+        return "{}"
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            return json.dumps(parsed, ensure_ascii=False)
+    except Exception:
+        pass
+    try:
+        parsed = ast.literal_eval(text)
+        if isinstance(parsed, dict):
+            return json.dumps(parsed, ensure_ascii=False)
+    except Exception:
+        pass
+    return json.dumps({"raw_arguments": text}, ensure_ascii=False)
+
+
+def _build_openai_messages(
+    system_prompt: str,
+    user_prompt_str: str,
+    tools: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    if not tools or not isinstance(user_prompt_str, str) or "TOOL RESULT" not in user_prompt_str:
+        return [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt_str},
+        ]
+
+    matches = list(_TOOL_RESULT_HEADER_RE.finditer(user_prompt_str))
+    if not matches:
+        return [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt_str},
+        ]
+
+    initial_user = user_prompt_str[: matches[0].start()].strip()
+    if not initial_user:
+        return [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt_str},
+        ]
+
+    messages: List[Dict[str, Any]] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": initial_user},
+    ]
+
+    tail_notes = ""
+    for idx, m in enumerate(matches):
+        t_name = m.group(1).strip()
+        t_args_json = _parse_tool_args_json(m.group(2))
+        body_start = m.end()
+        body_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(user_prompt_str)
+        body = user_prompt_str[body_start:body_end]
+
+        if idx == len(matches) - 1:
+            tail_m = _TAIL_SECTION_RE.search(body)
+            if tail_m:
+                tail_notes = body[tail_m.start():].strip()
+                body = body[: tail_m.start()]
+
+        call_id = f"call_{idx + 1}"
+        messages.append({
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": t_name, "arguments": t_args_json},
+                }
+            ],
+        })
+        messages.append({
+            "role": "tool",
+            "tool_call_id": call_id,
+            "name": t_name,
+            "content": body.strip(),
+        })
+
+    if tail_notes:
+        messages[-1]["content"] = (messages[-1]["content"] + "\n\n" + tail_notes).strip()
+
+    return messages
 
 
 LOCAL_MAX_TOKENS = int(os.environ.get("SAFI_LOCAL_MAX_TOKENS", "1024"))
@@ -305,10 +402,7 @@ class LLMProvider:
             params = {
                 "model": model_name,
                 "temperature": temperature,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt_str},
-                ]
+                "messages": _build_openai_messages(system_prompt, user_prompt_str, tools),
             }
             if top_p is not None:
                 params["top_p"] = top_p

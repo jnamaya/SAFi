@@ -1,0 +1,65 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from safi_app.core.services.llm_provider import _build_openai_messages
+
+
+class TestOpenAIToolMessages(unittest.TestCase):
+    def setUp(self):
+        self.tools = [{"name": "bash", "description": "Run bash", "input_schema": {"type": "object"}}]
+
+    def test_plain_prompt_unchanged(self):
+        msgs = _build_openai_messages("sys", "check server load", self.tools)
+        self.assertEqual(len(msgs), 2)
+        self.assertEqual(msgs[0]["role"], "system")
+        self.assertEqual(msgs[1]["role"], "user")
+        self.assertEqual(msgs[1]["content"], "check server load")
+
+    def test_single_tool_result_converted_to_native_messages(self):
+        prompt = (
+            "can you check the load in my safi-server?\n\n"
+            "TOOL RESULT — bash called with {'command': 'sys-exec safi-server uptime'}\n"
+            "Exit code 0\nload average: 0.04, 0.02, 0.01\n\n"
+            "SYSTEM NOTE: 1 tool result(s) for this turn are already included above."
+        )
+        msgs = _build_openai_messages("sys", prompt, self.tools)
+        self.assertEqual([m["role"] for m in msgs], ["system", "user", "assistant", "tool"])
+        self.assertEqual(msgs[1]["content"], "can you check the load in my safi-server?")
+        tc = msgs[2]["tool_calls"][0]
+        self.assertEqual(tc["id"], "call_1")
+        self.assertEqual(tc["function"]["name"], "bash")
+        self.assertEqual(json.loads(tc["function"]["arguments"]), {"command": "sys-exec safi-server uptime"})
+        self.assertEqual(msgs[3]["tool_call_id"], "call_1")
+        self.assertIn("load average: 0.04", msgs[3]["content"])
+        self.assertIn("SYSTEM NOTE:", msgs[3]["content"])
+
+    def test_multiple_and_pinned_tool_results(self):
+        prompt = (
+            "audit configs\n\n"
+            "TOOL RESULT [PINNED INITIAL SPEC READ] — read called with {'path': 'spec.md'}\n"
+            "Spec body\n\n"
+            "TOOL RESULT — bash called with {'command': 'ls -la ... truncated'}\n"
+            "total 12"
+        )
+        msgs = _build_openai_messages("sys", prompt, self.tools)
+        self.assertEqual(
+            [m["role"] for m in msgs],
+            ["system", "user", "assistant", "tool", "assistant", "tool"],
+        )
+        self.assertEqual(msgs[2]["tool_calls"][0]["function"]["name"], "read")
+        self.assertEqual(msgs[3]["content"], "Spec body")
+        self.assertEqual(msgs[4]["tool_calls"][0]["function"]["name"], "bash")
+        self.assertEqual(msgs[5]["content"], "total 12")
+
+    def test_no_tools_keeps_two_messages(self):
+        prompt = "hi\n\nTOOL RESULT — bash called with {'command': 'uptime'}\nExit code 0"
+        msgs = _build_openai_messages("sys", prompt, None)
+        self.assertEqual(len(msgs), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
