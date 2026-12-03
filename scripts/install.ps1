@@ -114,9 +114,10 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-pip python3-venv openssh-client sshpass nmap jq curl iputils-ping dnsutils rsync git bubblewrap
 '@
 $aptScriptLf = ($aptScript -replace "`r`n", "`n")
+$aptB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($aptScriptLf))
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
-$aptScriptLf | wsl.exe -u root -e sh -c "tr -d '\r' | sh -s"
+wsl.exe -u root -e sh -c "printf '%s' '$aptB64' | base64 -d | sh -s"
 $aptExit = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 if ($aptExit -ne 0) {

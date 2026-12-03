@@ -66,7 +66,7 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("keygen", "gen-key"):
         sys.exit(ssh_keys.keygen_local())
 
-    if len(sys.argv) > 1 and sys.argv[1] in ("update", "upgrade"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("update", "upgrade", "--update", "--upgrade"):
         from . import updater
         sys.exit(updater.run_self_update())
 
