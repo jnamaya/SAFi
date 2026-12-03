@@ -387,7 +387,22 @@ class LLMProvider:
                 pass
 
             msg = resp.choices[0].message
+            content_text = (msg.content or "").strip()
+            if msg.tool_calls and "---REFLECTION---" in content_text:
+                self.log.warning(
+                    "LLMProvider: ignoring %d spurious trailing tool call(s) because response already contains ---REFLECTION--- (%d chars).",
+                    len(msg.tool_calls),
+                    len(content_text),
+                )
+                return content_text
             if msg.tool_calls:
+                if content_text:
+                    self.log.info(
+                        "LLMProvider: model emitted %d tool call(s) alongside %d chars of text (preview: %r).",
+                        len(msg.tool_calls),
+                        len(content_text),
+                        content_text[:120],
+                    )
                 finish_reason = getattr(resp.choices[0], "finish_reason", None)
                 calls = []
                 for tc in msg.tool_calls:
