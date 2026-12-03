@@ -122,6 +122,7 @@ class NothingElseChanged(unittest.TestCase):
 
     def test_the_hardcoded_three_pair_slice_is_gone(self):
         self.assertNotIn("[-6:]", ORCH)
+        self.assertNotIn("[-4:]", ORCH)
         self.assertNotIn("limit=8", ORCH)
 
 

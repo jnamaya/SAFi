@@ -314,6 +314,39 @@ class TestToolAuthorizationCompile(unittest.TestCase):
         risk_ro, _ = WillGate.classify_tool_risk("bash", {"command": "echo hello | grep hello"}, {})
         self.assertEqual(risk_ro, "R0")
 
+    def test_sysadmin_allowed_etc_apache_and_ssl_writes_as_r2(self):
+        sysadmin_profile = {"agent_key": "sysadmin", "allowed_tools": ["bash"]}
+        swe_profile = {"agent_key": "software_engineer", "allowed_tools": ["bash"]}
+
+        for cmd in [
+            "cat leaf.crt chain.crt > /etc/apache2/ssl/fullchain.crt",
+            "cat site.conf | tee /etc/apache2/sites-available/site.conf",
+            "cat cert.pem > /etc/ssl/certs/site.pem",
+            "cat nginx.conf | tee /etc/nginx/conf.d/app.conf",
+        ]:
+            with self.subTest(sysadmin_cmd=cmd):
+                risk, _ = WillGate.classify_tool_risk("bash", {"command": cmd}, sysadmin_profile)
+                self.assertEqual(risk, "R2")
+                decision, _ = evaluate("bash", {"command": cmd}, sysadmin_profile)
+                self.assertEqual(decision, "approve")
+
+            with self.subTest(swe_blocked=cmd):
+                risk_swe, _ = WillGate.classify_tool_risk("bash", {"command": cmd}, swe_profile)
+                self.assertEqual(risk_swe, "R4")
+
+        for bad_cmd in [
+            "rm -rf /etc/apache2",
+            "rm /etc/apache2/ssl/fullchain.crt",
+            "echo x > /etc/shadow",
+            "echo x | tee /etc/sudoers",
+            "echo x > /etc/apache2/../../etc/shadow",
+        ]:
+            with self.subTest(still_blocked=bad_cmd):
+                risk, _ = WillGate.classify_tool_risk("bash", {"command": bad_cmd}, sysadmin_profile)
+                self.assertEqual(risk, "R4")
+                decision, _ = evaluate("bash", {"command": bad_cmd}, sysadmin_profile)
+                self.assertEqual(decision, "violation")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

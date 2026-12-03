@@ -2171,3 +2171,31 @@ class TestSshKeyManagement(unittest.TestCase):
                 self.assertIn("local-VM", matches)
                 matches_win = _compute_completions("/ssh-key win", "win")
                 self.assertIn("win-server", matches_win)
+
+
+class TestBashIdleTimeout(unittest.TestCase):
+    def test_silent_command_hits_idle_timeout(self):
+        from safi_cli import tools
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(tools, "BASH_IDLE_TIMEOUT_SYSADMIN", 0.5):
+                res = tools.execute_tool(
+                    "bash",
+                    {"command": "sleep 5"},
+                    Path(tmpdir),
+                    agent="sysadmin",
+                )
+        self.assertIn("produced no output", res)
+        self.assertIn("non-interactive flags", res)
+
+    def test_streaming_command_resets_idle_timeout(self):
+        from safi_cli import tools
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(tools, "BASH_IDLE_TIMEOUT_SYSADMIN", 0.7):
+                res = tools.execute_tool(
+                    "bash",
+                    {"command": "for i in 1 2 3; do echo tick_$i; sleep 0.3; done"},
+                    Path(tmpdir),
+                    agent="sysadmin",
+                )
+        self.assertIn("Exit code 0", res)
+        self.assertIn("tick_3", res)

@@ -1331,8 +1331,6 @@ class SAFi:
             recent_window = _clean_client_owned_history(recent_window)
         if turns:
             recent_window = recent_window[-(turns * 2):]
-        if memory_summary:
-            recent_window = recent_window[-4:]
         recent_turns_text = _render_history(recent_window, max_chars)
         if client_owned and isinstance(client_recent_turns, str) and client_recent_turns.strip():
             recent_turns_text = client_recent_turns[-12000:]

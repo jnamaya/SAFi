@@ -220,6 +220,35 @@ def _unwrap_command_tokens(tokens: List[str]) -> List[str]:
 
 
 _SAFE_REDIR_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
+_SYSADMIN_ALLOWED_ETC_PREFIXES = (
+    "/etc/apache2/",
+    "/etc/nginx/",
+    "/etc/ssl/",
+    "/etc/letsencrypt/",
+    "/etc/pki/",
+    "/etc/httpd/",
+    "/etc/systemd/",
+    "/etc/cron.d/",
+    "/etc/haproxy/",
+)
+
+
+def _is_sysadmin_profile(profile: Optional[dict]) -> bool:
+    if not isinstance(profile, dict):
+        return False
+    for key in ("key", "agent_key", "profile_name", "name", "id"):
+        val = str(profile.get(key) or "").lower()
+        if "sysadmin" in val or "systems_admin" in val or "systems admin" in val:
+            return True
+    return False
+
+
+def _is_sysadmin_allowed_write_target(raw: str) -> bool:
+    cleaned = raw.strip().strip("'\"")
+    if not cleaned:
+        return False
+    norm = posixpath.normpath(cleaned)
+    return any(norm.startswith(prefix) for prefix in _SYSADMIN_ALLOWED_ETC_PREFIXES)
 
 
 def _is_safe_redir_target(raw: str) -> bool:
@@ -231,17 +260,31 @@ def _is_safe_redir_target(raw: str) -> bool:
     return posixpath.normpath(cleaned) in _SAFE_REDIR_TARGETS
 
 
-def _has_protected_destructive_target(cmd_lower: str, protected_root_dirs: List[str]) -> bool:
+def _has_protected_destructive_target(
+    cmd_lower: str,
+    protected_root_dirs: List[str],
+    *,
+    allow_sysadmin_etc_writes: bool = False,
+) -> bool:
     if not protected_root_dirs:
         return False
     for m in re.finditer(r"(?:^|[\s;&|])(?:\d+|&)?>>?\|?\s*([^\s;&|>]+)", cmd_lower):
         target = m.group(1)
-        if not _is_safe_redir_target(target) and _is_protected_path_target(target, protected_root_dirs):
+        if _is_safe_redir_target(target):
+            continue
+        if allow_sysadmin_etc_writes and _is_sysadmin_allowed_write_target(target):
+            continue
+        if _is_protected_path_target(target, protected_root_dirs):
             return True
     for tokens in _split_shell_commands(cmd_lower):
         for i, tok in enumerate(tokens):
             if re.fullmatch(r"(?:\d+|&)?>>?\|?", tok) and i + 1 < len(tokens):
-                if not _is_safe_redir_target(tokens[i + 1]) and _is_protected_path_target(tokens[i + 1], protected_root_dirs):
+                next_tok = tokens[i + 1]
+                if _is_safe_redir_target(next_tok):
+                    continue
+                if allow_sysadmin_etc_writes and _is_sysadmin_allowed_write_target(next_tok):
+                    continue
+                if _is_protected_path_target(next_tok, protected_root_dirs):
                     return True
         unwrapped = _unwrap_command_tokens(tokens)
         if not unwrapped:
@@ -255,6 +298,8 @@ def _has_protected_destructive_target(cmd_lower: str, protected_root_dirs: List[
                 after_double_dash = True
                 continue
             if not after_double_dash and arg.startswith("-"):
+                continue
+            if exe == "tee" and allow_sysadmin_etc_writes and _is_sysadmin_allowed_write_target(arg):
                 continue
             if _is_protected_path_target(arg, protected_root_dirs):
                 return True
@@ -302,12 +347,18 @@ def _has_forbidden_destructive_payload(
     cmd_lower: str,
     forbidden_shell_patterns: List[str],
     protected_root_dirs: List[str],
+    *,
+    allow_sysadmin_etc_writes: bool = False,
 ) -> bool:
     if any(str(f).lower() in cmd_lower for f in (forbidden_shell_patterns or []) if f):
         return True
     if any(rx.search(cmd_lower) for rx in _FORBIDDEN_SHELL_REGEXES):
         return True
-    if _has_protected_destructive_target(cmd_lower, protected_root_dirs):
+    if _has_protected_destructive_target(
+        cmd_lower,
+        protected_root_dirs,
+        allow_sysadmin_etc_writes=allow_sysadmin_etc_writes,
+    ):
         return True
     rm_re = _build_protected_rm_regex(protected_root_dirs)
     return bool(rm_re and rm_re.search(cmd_lower))
@@ -479,8 +530,14 @@ class WillGate:
         elif lowered in shell_tools:
             cmd = _extract_shell_command(params)
             cmd_lower = cmd.lower()
+            allow_sysadmin_etc = _is_sysadmin_profile(profile)
 
-            if _has_forbidden_destructive_payload(cmd_lower, forbidden_shell_patterns, protected_root_dirs):
+            if _has_forbidden_destructive_payload(
+                cmd_lower,
+                forbidden_shell_patterns,
+                protected_root_dirs,
+                allow_sysadmin_etc_writes=allow_sysadmin_etc,
+            ):
                 return "R4", "Forbidden destructive shell payload"
 
             commands = _split_shell_commands(cmd)
@@ -536,7 +593,13 @@ class WillGate:
 
         if lowered in shell_tools:
             cmd = _extract_shell_command(params).lower()
-            if _has_forbidden_destructive_payload(cmd, forbidden_shell_patterns, protected_root_dirs):
+            allow_sysadmin_etc = _is_sysadmin_profile(profile)
+            if _has_forbidden_destructive_payload(
+                cmd,
+                forbidden_shell_patterns,
+                protected_root_dirs,
+                allow_sysadmin_etc_writes=allow_sysadmin_etc,
+            ):
                 return "R4", "Forbidden destructive shell payload"
             if (r2_shell_re and r2_shell_re.search(cmd)) or ">" in cmd:
                 return "R2", "Destructive shell command"

@@ -9,10 +9,14 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("safi.tools")
+
+BASH_IDLE_TIMEOUT_SYSADMIN = 120.0
+BASH_IDLE_TIMEOUT_DEFAULT = 90.0
 
 FORBIDDEN_NAMES = frozenset({
     ".env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
@@ -1209,6 +1213,7 @@ def execute_tool(
                         "are restricted exclusively to the Systems Administrator agent."
                     )
             bash_timeout = 420 if is_sysadmin else 120
+            idle_timeout = BASH_IDLE_TIMEOUT_SYSADMIN if is_sysadmin else BASH_IDLE_TIMEOUT_DEFAULT
             if is_sysadmin:
                 clean_env = os.environ.copy()
             else:
@@ -1293,6 +1298,8 @@ def execute_tool(
 
             output_lines: List[str] = []
             last_progress_msg: Optional[str] = None
+            started_at = time.monotonic()
+            last_output_at = [started_at]
             proc = subprocess.Popen(
                 popen_args,
                 shell=use_shell,
@@ -1312,6 +1319,7 @@ def execute_tool(
                     return
                 try:
                     for raw_line in iter(proc.stdout.readline, ""):
+                        last_output_at[0] = time.monotonic()
                         stripped = raw_line.strip()
                         if stripped.startswith("[SAFI_PROGRESS]"):
                             prog = stripped[len("[SAFI_PROGRESS]") :].strip()
@@ -1335,8 +1343,24 @@ def execute_tool(
             reader_thread = threading.Thread(target=_read_stdout, daemon=True)
             reader_thread.start()
 
+            timed_out_reason: Optional[str] = None
             try:
-                returncode = proc.wait(timeout=bash_timeout)
+                while True:
+                    now = time.monotonic()
+                    remaining_total = bash_timeout - (now - started_at)
+                    remaining_idle = idle_timeout - (now - last_output_at[0])
+                    if remaining_total <= 0:
+                        timed_out_reason = "total"
+                        raise subprocess.TimeoutExpired(cmd, bash_timeout)
+                    if remaining_idle <= 0:
+                        timed_out_reason = "idle"
+                        raise subprocess.TimeoutExpired(cmd, idle_timeout)
+                    step = min(0.25, remaining_total, remaining_idle)
+                    try:
+                        returncode = proc.wait(timeout=step)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -1362,7 +1386,14 @@ def execute_tool(
                 partial_out = "".join(output_lines).strip()
                 if len(partial_out) > 4000:
                     partial_out = "... [earlier output truncated]\n" + partial_out[-4000:]
-                msg_parts = [f"Error: 'bash' timed out after {bash_timeout}s."]
+                if timed_out_reason == "idle":
+                    msg_parts = [
+                        f"Error: 'bash' produced no output for {int(idle_timeout)}s and was terminated "
+                        "(likely waiting for interactive input such as a password prompt or a hung remote command). "
+                        "Use non-interactive flags (e.g. -passin, BatchMode=yes, -y) or ask the user for required input first."
+                    ]
+                else:
+                    msg_parts = [f"Error: 'bash' timed out after {bash_timeout}s."]
                 if last_progress_msg:
                     msg_parts.append(f"Last reported progress: {last_progress_msg}")
                 if partial_out:

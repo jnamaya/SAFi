@@ -306,7 +306,7 @@ else:
         "COLOR_BRAND_700": "#15803d",
         "COLOR_PASS": "#22c55e",
         "COLOR_WARN": "#eab308",
-        "COLOR_FAIL": "#ef4444",
+        "COLOR_FAIL": "#f87171",
         "COLOR_PENDING": "#e2e8f0" if _IS_LEGACY_POWERSHELL else "#a3a3a3",
         "COLOR_MUTED": "#cbd5e1" if _IS_LEGACY_POWERSHELL else "#737373",
         "COLOR_BORDER": "#64748b" if _IS_LEGACY_POWERSHELL else "#27272a",
@@ -1360,7 +1360,7 @@ def build_plan_panel(todos: Optional[List[Dict[str, Any]]] = None) -> Optional[P
             text = Text(task_text, style="bold #38bdf8")
         elif status in ("failed", "error"):
             badge = Text("  ✖", style=f"bold {COLOR_FAIL}")
-            text = Text(task_text, style="bold red")
+            text = Text(task_text, style=f"bold {COLOR_FAIL}")
         else:
             badge = Text("  ○", style="dim")
             text = Text(task_text, style="")
@@ -1538,7 +1538,7 @@ def print_tool_result_summary(name: str, result: str, show_error_detail: bool = 
         detail_lines = []
         for raw in preview[1:detail_cap]:
             detail_lines.append(
-                Text(f"    {raw}", style="dim red", overflow="ellipsis", no_wrap=False)
+                Text(f"    {raw}", style=COLOR_FAIL, overflow="ellipsis", no_wrap=False)
             )
         if line_count > detail_cap:
             note = Text(
@@ -1613,7 +1613,7 @@ def print_compact_tool_execution(
         detail_cap = min(len(preview), 12)
         if detail_cap > 0:
             detail_lines = [
-                Text(f"    {raw}", style="dim red", overflow="ellipsis", no_wrap=False)
+                Text(f"    {raw}", style=COLOR_FAIL, overflow="ellipsis", no_wrap=False)
                 for raw in preview[:detail_cap]
             ]
             if len(preview) > detail_cap:
