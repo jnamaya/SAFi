@@ -1122,21 +1122,54 @@ def interactive_repl(
             if line.lower().startswith("/reasoning") or line.lower().startswith("/thinking"):
                 parts = line.split(maxsplit=1)
                 req = parts[1].strip().lower() if len(parts) > 1 else ""
+                if not req:
+                    from rich import box
+                    from rich.table import Table
+
+                    choices = [
+                        ("1", "off", "No thinking tokens (fastest)"),
+                        ("2", "low", "Brief thinking (512 token cap on local)"),
+                        ("3", "medium", "Balanced thinking (2048 token cap on local)"),
+                        ("4", "high", "Full unrestricted thinking"),
+                    ]
+                    active_key = current_effort or "off"
+                    tbl = Table(
+                        title="Reasoning Level",
+                        box=box.ROUNDED,
+                        border_style=ui.COLOR_BRAND_600,
+                    )
+                    tbl.add_column("#", style=f"bold {ui.COLOR_WARN}", width=3, justify="right")
+                    tbl.add_column("Level", style=f"bold {ui.COLOR_BRAND_400}")
+                    tbl.add_column("Behavior", style="white")
+                    tbl.add_column("Status", justify="center")
+                    for num, lvl, desc in choices:
+                        status = f"[bold {ui.COLOR_PASS}]✓ Active[/]" if lvl == active_key else ""
+                        tbl.add_row(num, lvl, desc, status)
+                    ui.console.print(tbl)
+                    try:
+                        picked = input("\nSelect reasoning level (1-4, or Enter to cancel): ").strip().lower()
+                    except (KeyboardInterrupt, EOFError):
+                        ui.console.print("[dim]Reasoning selection cancelled.[/dim]")
+                        continue
+                    if not picked:
+                        continue
+                    num_map = {"1": "off", "2": "low", "3": "medium", "4": "high"}
+                    req = num_map.get(picked, picked)
+
                 if req in config.REASONING_LEVELS:
                     current_effort = req
                     config.save_reasoning_effort(req)
+                    prompt_input.set_reasoning_effort(current_effort)
                     ui.console.print(f"[bold {ui.COLOR_PASS}]✓ Reasoning level set to:[/] [magenta]{req}[/] [dim](saved as default)[/]")
-                elif req in ("off", "none", "default", "auto", ""):
+                elif req in ("off", "none", "default", "auto"):
                     current_effort = ""
-                    if req:
-                        config.save_reasoning_effort("")
-                    label = current_effort or "default (provider decides)"
-                    ui.console.print(f"[bold]Reasoning level:[/] [magenta]{current_effort or 'default (provider decides)'}[/]")
+                    config.save_reasoning_effort("")
+                    prompt_input.set_reasoning_effort("")
+                    ui.console.print(f"[bold {ui.COLOR_PASS}]✓ Reasoning level set to:[/] [magenta]off[/] [dim](saved as default)[/]")
                 else:
                     ui.console.print(
-                        f"[bold]Reasoning level:[/] [magenta]{current_effort or 'default (provider decides)'}[/]\n"
-                        f"[dim]Usage: /reasoning <low|medium|high|off> - controls thinking/reasoning "
-                        f"effort for reasoning-capable models (e.g. gpt-5, o-series, Claude).[/]"
+                        f"[bold]Reasoning level:[/] [magenta]{current_effort or 'off'}[/]\n"
+                        f"[dim]Usage: /reasoning <off|low|medium|high>[/]"
                     )
                 continue
 
