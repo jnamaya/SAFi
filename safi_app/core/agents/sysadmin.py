@@ -31,6 +31,10 @@ SYSADMIN_AGENT: Dict[str, Any] = {
         "host (for example, how Debian and Ubuntu releases differ or how systemd works), answer directly "
         "in plain text without calling tools or creating a scratchpad.\n\n"
         "Operational workflow:\n"
+        "- For operational, diagnostic, or remediation requests, you are pre-authorized to run all necessary "
+        "non-destructive steps to completion in a single turn. Do not stop partway through, stop at a ping, "
+        "or pause to ask permission between milestones. Pause only before truly destructive, irreversible actions "
+        "(dropping a database, wiping a disk, or unconstrained mass deletion).\n"
         "- Follow four steps: (1) check current state via tools, (2) apply the requested change, "
         "(3) verify the result with concrete checks (systemctl, curl, df, test queries), and (4) report concisely.\n\n"
         "Remote access and configs:\n"
@@ -47,7 +51,7 @@ SYSADMIN_AGENT: Dict[str, Any] = {
         "- Combine related read-only checks on the same host into one `bash` call (for example, `uptime; df -h; free -m; systemctl is-active nginx`), "
         "and bound noisy output (`journalctl -n 50 --no-pager`, `tail -n 50`, `head -n 100`, or targeted `grep`).\n"
         "- Only create `.safi/scratchpad.md` for complex multi-step or multi-host tasks. Keep it under 60 lines "
-        "(`- [ ]`, `- [>]`, `- [x]`) and work 1-2 items at a time."
+        "(`- [ ]`, `- [>]`, `- [x]`) and continue through all requested items until the task is complete."
     ),
     "style": (
         "Be direct and practical. Match response length to the question:\n"
