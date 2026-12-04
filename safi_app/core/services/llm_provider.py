@@ -68,6 +68,17 @@ def _parse_tool_args_json(raw_args: str) -> str:
     return json.dumps({"raw_arguments": text}, ensure_ascii=False)
 
 
+def _resolve_local_reasoning_budget(effort: str) -> int:
+    clean = (effort or "").strip().lower()
+    if clean == "low":
+        return int(os.environ.get("SAFI_LOCAL_REASONING_BUDGET_LOW", "512"))
+    if clean == "medium":
+        return int(os.environ.get("SAFI_LOCAL_REASONING_BUDGET_MEDIUM", "2048"))
+    if clean == "high":
+        return int(os.environ.get("SAFI_LOCAL_REASONING_BUDGET_HIGH", "-1"))
+    return 0
+
+
 def _extract_bash_reflection_json(command: str) -> Optional[str]:
     if not isinstance(command, str):
         return None
@@ -499,11 +510,16 @@ class LLMProvider:
                             existing_stops.append(st)
                     params["stop"] = existing_stops
 
-                if route == "intellect" and _REASONING_EFFORT.get():
-                    local_effort = _REASONING_EFFORT.get()
+                if route == "intellect":
+                    local_effort = (_REASONING_EFFORT.get() or "").strip().lower()
                     eb = dict(params.get("extra_body") or {})
                     ctk = dict(eb.get("chat_template_kwargs") or {})
-                    ctk["enable_thinking"] = local_effort in ("low", "medium", "high")
+                    if local_effort in ("low", "medium", "high"):
+                        ctk["enable_thinking"] = True
+                        eb["reasoning_budget"] = _resolve_local_reasoning_budget(local_effort)
+                    else:
+                        ctk["enable_thinking"] = False
+                        eb["reasoning_budget"] = 0
                     eb["chat_template_kwargs"] = ctk
                     params["extra_body"] = eb
                 elif route == "conscience":

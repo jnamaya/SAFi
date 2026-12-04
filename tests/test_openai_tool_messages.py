@@ -5,7 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from safi_app.core.services.llm_provider import _build_openai_messages, _extract_bash_reflection_json
+from safi_app.core.services.llm_provider import (
+    _build_openai_messages,
+    _extract_bash_reflection_json,
+    _resolve_local_reasoning_budget,
+)
 
 
 class TestOpenAIToolMessages(unittest.TestCase):
@@ -104,6 +108,13 @@ class TestOpenAIToolMessages(unittest.TestCase):
         data = json.loads(prompts_path.read_text(encoding="utf-8"))
         self.assertIn("Never call bash", data["intellect_engine"]["formatting_instructions"])
         self.assertIn("Never emit the reflection via a tool call", data["intellect_engine"]["formatting_reminder"])
+
+    def test_local_reasoning_budget_levels(self):
+        self.assertEqual(_resolve_local_reasoning_budget(""), 0)
+        self.assertEqual(_resolve_local_reasoning_budget("off"), 0)
+        self.assertEqual(_resolve_local_reasoning_budget("low"), 512)
+        self.assertEqual(_resolve_local_reasoning_budget("medium"), 2048)
+        self.assertEqual(_resolve_local_reasoning_budget("high"), -1)
 
 
 if __name__ == "__main__":
