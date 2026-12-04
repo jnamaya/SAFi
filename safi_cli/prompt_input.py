@@ -340,10 +340,6 @@ def _bottom_divider_text() -> "FormattedText":
             s_q_hint = " · /queue"
             right_parts.append(("class:safi-dim", s_q_hint))
             right_len += len(s_q_hint)
-        elif cols >= 45:
-            s_hint = " · /reasoning"
-            right_parts.append(("class:safi-dim", s_hint))
-            right_len += len(s_hint)
 
         left_parts: List[tuple[str, str]] = []
         left_len = 0
