@@ -885,6 +885,7 @@ def interactive_repl(
                     completions_fn=_rich_completions,
                     history_path=agent_hist_file if rich_input else None,
                     default=draft_text,
+                    reasoning_effort=current_effort,
                 )
                 draft_text = ""
                 if raw_line is None:

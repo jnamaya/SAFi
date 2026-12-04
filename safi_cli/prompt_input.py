@@ -105,12 +105,20 @@ def wakeup_prompt_session() -> bool:
     return False
 
 
+def set_reasoning_effort(level: Optional[str]) -> None:
+    global _REASONING_EFFORT
+    _REASONING_EFFORT = (level or "").strip().lower()
+
+
 def read_prompt(
     agent_label: str,
     completions_fn: Optional[CompletionsFn] = None,
     history_path: Optional[str] = None,
     default: str = "",
+    reasoning_effort: Optional[str] = None,
 ) -> Optional[Any]:
+    if reasoning_effort is not None:
+        set_reasoning_effort(reasoning_effort)
     if using_prompt_toolkit():
         return _read_prompt_toolkit(agent_label, completions_fn, history_path, default=default)
     return _read_prompt_readline(agent_label)
@@ -121,6 +129,7 @@ _SESSION_HISTORY: Optional[str] = None
 _SESSION_COMPLETER_FN: Optional[CompletionsFn] = None
 _KEY_BINDINGS = None
 _STYLE = None
+_REASONING_EFFORT: str = ""
 
 
 def _get_divider(cols: Optional[int] = None) -> str:
@@ -160,6 +169,8 @@ def _prompt_style():
             "safi-arrow": f"{ui.COLOR_PROMPT_CHEVRON} bold",
             "safi-scheduled": "bold #38bdf8",
             "safi-queued": "bold #34d399",
+            "safi-reasoning-on": "bold #c084fc" if not ui.IS_LIGHT_THEME else "bold #7e22ce",
+            "safi-reasoning-off": "#64748b",
             "safi-dim": "#64748b",
             "safi-spinner": f"bold {ui.COLOR_BRAND_400}",
             "safi-step": "#94a3b8" if not ui.IS_LIGHT_THEME else "#475569",
@@ -271,6 +282,9 @@ def _bottom_divider_text() -> "FormattedText":
     cols = _terminal_columns()
     divider = _get_divider(cols)
     margin = " " * int(os.environ.get("SAFI_CLI_MARGIN", "2") or "2")
+    is_busy = False
+    active_tasks = []
+    queued_items = []
     try:
         from . import scheduler
         sched = scheduler.get_scheduler()
@@ -278,78 +292,97 @@ def _bottom_divider_text() -> "FormattedText":
         active_tasks = sched.list_active_tasks()
         prompt_q = scheduler.get_prompt_queue()
         queued_items = prompt_q.peek_all() if prompt_q else []
+    except Exception:
+        pass
 
-        if is_busy or active_tasks or queued_items:
-            right_parts: List[tuple[str, str]] = []
-            right_len = 0
+    try:
+        right_parts: List[tuple[str, str]] = []
+        right_len = 0
 
-            if is_busy:
-                if active_tasks:
-                    s_tasks = f"{len(active_tasks)} Scheduled • "
-                    right_parts.append(("class:safi-scheduled", s_tasks))
-                    right_len += len(s_tasks)
+        reasoning_label = _REASONING_EFFORT or "off"
+        reasoning_cls = "class:safi-reasoning-on" if _REASONING_EFFORT else "class:safi-reasoning-off"
+        r_prefix = "reasoning: "
+        right_parts.append(("class:safi-dim", r_prefix))
+        right_parts.append((reasoning_cls, reasoning_label))
+        right_len += len(r_prefix) + len(reasoning_label)
 
-                s_abort = "(Ctrl+C to abort)"
-                if cols < 50:
-                    s_abort = "(Ctrl+C)"
-                right_parts.append(("class:safi-dim", s_abort))
-                right_len += len(s_abort)
-            elif active_tasks:
-                next_task = active_tasks[0]
-                rem = scheduler.format_remaining_time(next_task.remaining_seconds)
-                lbl = next_task.label
-                if len(lbl) > 16:
-                    lbl = lbl[:13] + "..."
-                s_label = f"{len(active_tasks)} Scheduled"
-                s_detail = f" (next: '{lbl}' in {rem}) • /tasks"
-                right_parts.extend([
-                    ("class:safi-scheduled", s_label),
-                    ("class:safi-dim", s_detail),
-                ])
-                right_len += len(s_label) + len(s_detail)
-            elif queued_items:
-                s_q_hint = "/queue"
-                right_parts.append(("class:safi-dim", s_q_hint))
-                right_len += len(s_q_hint)
+        if is_busy:
+            sep = " · "
+            right_parts.append(("class:safi-dim", sep))
+            right_len += len(sep)
+            if active_tasks:
+                s_tasks = f"{len(active_tasks)} Scheduled · "
+                right_parts.append(("class:safi-scheduled", s_tasks))
+                right_len += len(s_tasks)
 
-            left_parts: List[tuple[str, str]] = []
-            left_len = 0
+            s_abort = "(Ctrl+C to abort)"
+            if cols < 55:
+                s_abort = "(Ctrl+C)"
+            right_parts.append(("class:safi-dim", s_abort))
+            right_len += len(s_abort)
+        elif active_tasks:
+            from . import scheduler
+            next_task = active_tasks[0]
+            rem = scheduler.format_remaining_time(next_task.remaining_seconds)
+            lbl = next_task.label
+            if len(lbl) > 16:
+                lbl = lbl[:13] + "..."
+            sep = " · "
+            s_label = f"{len(active_tasks)} Scheduled"
+            s_detail = f" (next: '{lbl}' in {rem}) · /tasks"
+            right_parts.extend([
+                ("class:safi-dim", sep),
+                ("class:safi-scheduled", s_label),
+                ("class:safi-dim", s_detail),
+            ])
+            right_len += len(sep) + len(s_label) + len(s_detail)
+        elif queued_items:
+            s_q_hint = " · /queue"
+            right_parts.append(("class:safi-dim", s_q_hint))
+            right_len += len(s_q_hint)
+        elif cols >= 45:
+            s_hint = " · /reasoning"
+            right_parts.append(("class:safi-dim", s_hint))
+            right_len += len(s_hint)
 
-            if queued_items:
-                first_item = queued_items[0]
-                prompt_raw = first_item.prompt.replace("\n", " ").strip()
-                count = len(queued_items)
+        left_parts: List[tuple[str, str]] = []
+        left_len = 0
 
-                q_prefix = "Queued: " if count == 1 else f"Queued ({count}): "
-                q_suffix = f" (+{count - 1} more)" if count > 1 else ""
+        if queued_items:
+            first_item = queued_items[0]
+            prompt_raw = first_item.prompt.replace("\n", " ").strip()
+            count = len(queued_items)
 
-                fixed_len = len(margin) + len(q_prefix) + len(q_suffix) + 2
-                avail_prompt = max(4, cols - right_len - fixed_len - 3)
+            q_prefix = "Queued: " if count == 1 else f"Queued ({count}): "
+            q_suffix = f" (+{count - 1} more)" if count > 1 else ""
 
-                if len(prompt_raw) > avail_prompt:
-                    prompt_preview = prompt_raw[: max(3, avail_prompt - 3)].rstrip() + "..."
-                else:
-                    prompt_preview = prompt_raw
+            fixed_len = len(margin) + len(q_prefix) + len(q_suffix) + 2
+            avail_prompt = max(4, cols - right_len - fixed_len - 3)
 
-                left_parts.append(("", margin))
-                left_parts.append(("class:safi-queued", q_prefix))
-                left_parts.append(("class:safi-step", f'"{prompt_preview}"'))
-                if q_suffix:
-                    left_parts.append(("class:safi-dim", q_suffix))
+            if len(prompt_raw) > avail_prompt:
+                prompt_preview = prompt_raw[: max(3, avail_prompt - 3)].rstrip() + "..."
+            else:
+                prompt_preview = prompt_raw
 
-                left_len = len(margin) + len(q_prefix) + len(prompt_preview) + 2 + len(q_suffix)
+            left_parts.append(("", margin))
+            left_parts.append(("class:safi-queued", q_prefix))
+            left_parts.append(("class:safi-step", f'"{prompt_preview}"'))
+            if q_suffix:
+                left_parts.append(("class:safi-dim", q_suffix))
 
-            gap = max(1, cols - left_len - right_len - 2)
-            if not left_parts:
-                gap = max(0, cols - right_len - 2)
+            left_len = len(margin) + len(q_prefix) + len(prompt_preview) + 2 + len(q_suffix)
 
-            fragments: List[tuple[str, str]] = [
-                ("class:safi-divider", divider + "\n"),
-            ]
-            fragments.extend(left_parts)
-            fragments.append(("", " " * gap))
-            fragments.extend(right_parts)
-            return FormattedText(fragments)
+        gap = max(1, cols - left_len - right_len - 2)
+        if not left_parts:
+            gap = max(0, cols - right_len - 2)
+
+        fragments: List[tuple[str, str]] = [
+            ("class:safi-divider", divider + "\n"),
+        ]
+        fragments.extend(left_parts)
+        fragments.append(("", " " * gap))
+        fragments.extend(right_parts)
+        return FormattedText(fragments)
     except Exception:
         pass
 
