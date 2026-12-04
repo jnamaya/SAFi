@@ -479,6 +479,12 @@ function renderControlPanel() {
     else navCompliance.classList.add('hidden');
   }
 
+  const navObservability = document.getElementById('nav-observability');
+  if (navObservability) {
+    if (canSeeIncidents) navObservability.classList.remove('hidden');
+    else navObservability.classList.add('hidden');
+  }
+
   const navReview = document.getElementById('nav-review');
   if (navReview) {
     if (canSeeReview) navReview.classList.remove('hidden');

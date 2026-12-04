@@ -1,0 +1,368 @@
+import * as api from '../../core/api.js';
+
+// Observability & Real-Time Monitoring tab.
+// Objects monitored:
+//  - Installation integrity (last TCB / supply-chain verdict)
+//  - Local inference server status
+//  - Live governance activity (latest audit-ledger events: decisions, violations, flagged turns)
+//  - Monitoring alerts (alignment degradation, consistency drop, review backlog)
+//  - Faculty load (Intellect / Conscience / Will traffic and token consumption)
+
+const REFRESH_MS = 30000;
+const RECENT_WINDOW = 100;
+const RECENT_ROWS = 8;
+
+let _orgId = null;
+let _timer = null;
+
+function esc(s) {
+    const div = document.createElement('div');
+    div.textContent = String(s ?? '');
+    return div.innerHTML;
+}
+
+function fmtDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? esc(String(iso)) : d.toLocaleString();
+}
+
+function fmtTokens(n) {
+    if (n == null) return '—';
+    if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+    return String(n);
+}
+
+const BADGE = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap';
+const GREEN = 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200';
+const AMBER = 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
+const RED = 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200';
+const GRAY = 'bg-gray-100 text-gray-700 dark:bg-neutral-800 dark:text-gray-300';
+
+function badge(text, cls) {
+    return `<span class="${BADGE} ${cls}">${esc(text)}</span>`;
+}
+
+function decisionBadge(decision) {
+    const d = String(decision || '').toLowerCase();
+    if (d.startsWith('approv')) return badge('Approved', GREEN);
+    if (d.startsWith('redirect')) return badge('Redirected', GREEN);
+    if (d.startsWith('violat')) return badge('Violation', RED);
+    return badge(decision || 'Unknown', GRAY);
+}
+
+function isFlagged(ev) {
+    // Same thresholds as the Audit Hub: Alignment < 6 or Consistency drift > 0.4.
+    return (ev.spirit_score != null && ev.spirit_score < 6) ||
+        (ev.drift != null && ev.drift > 0.4);
+}
+
+function setSection(id, html) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+}
+
+function cardTitle(title, body) {
+    return `<h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3">${esc(title)}</h3>${body}`;
+}
+
+function spinner() {
+    return `<div class="flex items-center justify-center h-16"><div class="thinking-spinner"></div></div>`;
+}
+
+function sectionError(label, err) {
+    return `<p class="text-xs text-red-500">Failed to load ${esc(label)}: ${esc(err?.message || err)}</p>`;
+}
+
+function stat(label, value, tone = 'text-gray-900 dark:text-white') {
+    return `<div class="rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2">
+        <p class="text-xs text-gray-500 dark:text-gray-400">${esc(label)}</p>
+        <p class="text-xl font-bold tabular-nums ${tone}">${value}</p>
+    </div>`;
+}
+
+const ROUTE_LABELS = {
+    intellect: 'Intellect (drafting)',
+    conscience: 'Conscience (audit)',
+    will: 'Will',
+};
+
+const ALERT_LABELS = {
+    alignment_degradation: 'Alignment degradation',
+    drift_spike: 'Consistency drop',
+    queue_backlog: 'Review backlog',
+};
+
+function summariseAlert(a) {
+    const d = a.detail || {};
+    if (a.alert_type === 'alignment_degradation' && d.observed !== undefined)
+        return `— rolling Alignment ${Number(d.observed).toFixed(1)} / 10 (threshold ${d.threshold})`;
+    if (a.alert_type === 'drift_spike' && d.drift !== undefined)
+        return `— Consistency ${Math.round((1 - d.drift) * 100)}% (floor ${Math.round((1 - d.threshold) * 100)}%)`;
+    if (a.alert_type === 'queue_backlog' && d.oldest_days !== undefined)
+        return `— oldest flagged item ${d.oldest_days} day(s) awaiting supervisory review`;
+    return '';
+}
+
+export async function renderSettingsObservabilityTab() {
+    const container = document.getElementById('tab-observability');
+    if (!container) return;
+    stopObservabilityPolling();
+
+    container.innerHTML = `
+        <div class="settings-page-header">
+            <h1>Observability</h1>
+            <p>Real-time operational and governance telemetry. This view refreshes automatically every 30 seconds; the tamper-evident history lives in the Audit Hub.</p>
+        </div>
+        <p id="obs-updated" class="text-xs text-gray-400 dark:text-gray-500 mb-4"></p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div class="settings-card" id="obs-integrity">${spinner()}</div>
+            <div class="settings-card" id="obs-model">${spinner()}</div>
+        </div>
+        <div class="settings-card mb-4" id="obs-activity">${spinner()}</div>
+        <div class="settings-card mb-4" id="obs-alerts">${spinner()}</div>
+        <div class="settings-card" id="obs-faculty">${spinner()}</div>
+    `;
+
+    let org = null;
+    try {
+        org = await api.getMyOrganization();
+    } catch (e) { /* handled below */ }
+    if (!org || !org.id) {
+        container.innerHTML = `
+            <div class="settings-page-header"><h1>Observability</h1></div>
+            <div class="settings-card">
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                    Monitoring is tracked per organization, and this account is not in one yet.
+                </p>
+            </div>`;
+        return;
+    }
+    _orgId = org.id;
+    await refreshObservability();
+    _timer = setInterval(onTick, REFRESH_MS);
+}
+
+function onTick() {
+    const panel = document.getElementById('tab-observability');
+    if (!panel || panel.classList.contains('hidden')) {
+        stopObservabilityPolling();
+        return;
+    }
+    refreshObservability();
+}
+
+export function stopObservabilityPolling() {
+    if (_timer) {
+        clearInterval(_timer);
+        _timer = null;
+    }
+    _orgId = null;
+}
+
+async function refreshObservability() {
+    if (!_orgId) return;
+    await Promise.allSettled([
+        loadIntegrity(),
+        loadModelServer(),
+        loadActivity(),
+        loadAlerts(),
+        loadFaculty(),
+    ]);
+    const upd = document.getElementById('obs-updated');
+    if (upd) upd.textContent = `Last updated ${new Date().toLocaleTimeString()}`;
+}
+
+async function loadIntegrity() {
+    try {
+        const r = await api.getLastTcbVerify(_orgId);
+        let body;
+        if (r && r.found && r.verdict) {
+            const banners = {
+                authentic: GREEN, unreleased: AMBER,
+                modified: RED, unverifiable: RED, offline: GRAY,
+            };
+            const titles = {
+                authentic: 'Authentic official SAFi release',
+                unreleased: 'Intact, but not an official release',
+                modified: 'Modified installation',
+                unverifiable: 'Installation could not be verified',
+                offline: 'Official fingerprint list unreachable',
+            };
+            body = `
+                <div class="border rounded-lg p-3 text-sm ${banners[r.verdict] || GRAY}">
+                    <p class="font-semibold">${titles[r.verdict] || 'Check incomplete'}</p>
+                    ${r.checked_at ? `<p class="text-xs mt-1 opacity-80">Checked ${fmtDate(r.checked_at)}</p>` : ''}
+                </div>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                    Run a full verification from Organization settings if this looks wrong.
+                </p>`;
+        } else {
+            body = `<p class="text-sm text-gray-500 dark:text-gray-400">
+                No integrity check has been run yet. Start one from Organization settings.</p>`;
+        }
+        setSection('obs-integrity', cardTitle('Installation integrity', body));
+    } catch (e) {
+        setSection('obs-integrity', cardTitle('Installation integrity', sectionError('integrity status', e)));
+    }
+}
+
+async function loadModelServer() {
+    try {
+        const res = await api.getLocalModelStatus();
+        let body;
+        if (res && res.ok && res.available) {
+            body = `${badge('Online', GREEN)}
+                <p class="text-sm mt-2">Serving <code class="font-mono text-xs">${esc(res.active || 'local model')}</code>.</p>`;
+        } else if (res && res.ok) {
+            body = `${badge('Not running', GRAY)}
+                <p class="text-sm text-gray-500 dark:text-gray-400 mt-2">${esc(res.reason || 'No on-appliance model server configured.')}</p>`;
+        } else {
+            body = `${badge('Error', RED)}
+                <p class="text-sm text-gray-500 dark:text-gray-400 mt-2">${esc((res && res.reason) || 'Status endpoint unavailable.')}</p>`;
+        }
+        setSection('obs-model', cardTitle('Local model server', body));
+    } catch (e) {
+        setSection('obs-model', cardTitle('Local model server', sectionError('model server status', e)));
+    }
+}
+
+async function loadActivity() {
+    try {
+        const res = await api.listAuditEvents(_orgId, { limit: RECENT_WINDOW, offset: 0 });
+        const items = res.items || [];
+        if (!items.length) {
+            setSection('obs-activity', cardTitle('Governance activity',
+                '<p class="text-sm text-gray-500 dark:text-gray-400">No governed turns recorded yet.</p>'));
+            return;
+        }
+        let approved = 0, redirected = 0, violations = 0, flagged = 0;
+        for (const ev of items) {
+            const d = String(ev.will_decision || '').toLowerCase();
+            if (d.startsWith('approv')) approved++;
+            else if (d.startsWith('redirect')) redirected++;
+            else if (d.startsWith('violat')) violations++;
+            if (isFlagged(ev)) flagged++;
+        }
+        const total = res.total ?? items.length;
+        const stats = `
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+                ${stat('Ledger events (latest ' + items.length + ' of ' + total + ')', items.length)}
+                ${stat('Approved', approved, 'text-green-600 dark:text-green-400')}
+                ${stat('Redirected', redirected, 'text-green-600 dark:text-green-400')}
+                ${stat('Violations', violations, violations ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white')}
+                ${stat('Flagged (score/drift)', flagged, flagged ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white')}
+            </div>`;
+        const rows = items.slice(0, RECENT_ROWS).map(ev => {
+            const stage = ev.will_stage ? esc(String(ev.will_stage).replace(/_/g, ' ')) : '—';
+            const agent = esc((ev.profile_key || '—').replace(/_/g, ' '));
+            const policy = ev.policy_id
+                ? esc(String(ev.policy_id).replace(/_/g, ' ')) + (ev.policy_version ? ` (v${esc(ev.policy_version)})` : '')
+                : '—';
+            const reason = ev.will_reason
+                ? `<span class="block max-w-[220px] truncate font-mono text-xs">${esc(ev.will_reason)}</span>`
+                : '—';
+            return `<tr class="border-t border-gray-100 dark:border-neutral-800">
+                <td class="py-2 pr-3 whitespace-nowrap text-xs">${fmtDate(ev.created_at)}</td>
+                <td class="py-2 pr-3">${agent}</td>
+                <td class="py-2 pr-3">${decisionBadge(ev.will_decision)}</td>
+                <td class="py-2 pr-3 text-xs">${stage}</td>
+                <td class="py-2 pr-3">${reason}</td>
+                <td class="py-2 text-xs">${policy}</td>
+            </tr>`;
+        }).join('');
+        const table = `
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead>
+                        <tr class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                            <th class="pb-2 pr-3">When</th>
+                            <th class="pb-2 pr-3">Agent</th>
+                            <th class="pb-2 pr-3">Decision</th>
+                            <th class="pb-2 pr-3">Gate stage</th>
+                            <th class="pb-2 pr-3">Reason code</th>
+                            <th class="pb-2">Policy</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+            <p class="text-xs text-gray-400 dark:text-gray-500 mt-3">
+                Latest ${items.length} of ${total} ledger events shown. Full history and search in the Audit Hub.
+            </p>`;
+        setSection('obs-activity', cardTitle('Governance activity', stats + table));
+    } catch (e) {
+        setSection('obs-activity', cardTitle('Governance activity', sectionError('governance activity', e)));
+    }
+}
+
+async function loadAlerts() {
+    try {
+        const res = await api.listReviewAlerts(_orgId, 10);
+        const alerts = res.alerts || [];
+        let body;
+        if (!alerts.length) {
+            body = `<p class="text-sm text-gray-500 dark:text-gray-400">
+                No active monitoring alerts. Degradations in Alignment or Consistency, and review backlogs, will appear here.</p>`;
+        } else {
+            body = alerts.map(a => {
+                const delivered = a.delivered?.webhook
+                    ? ` · webhook: ${esc(a.delivered.webhook)}` : '';
+                return `<div class="text-sm text-amber-800 dark:text-amber-200/90 py-1">
+                    <span class="font-mono text-xs opacity-70">${fmtDate(a.created_at)}</span>
+                    <span class="font-medium ml-2">${esc(ALERT_LABELS[a.alert_type] || a.alert_type)}</span>
+                    <span class="opacity-80 ml-1">${esc(summariseAlert(a))}${delivered}</span>
+                </div>`;
+            }).join('');
+        }
+        setSection('obs-alerts', cardTitle('Monitoring alerts', body));
+    } catch (e) {
+        setSection('obs-alerts', cardTitle('Monitoring alerts', sectionError('alerts', e)));
+    }
+}
+
+async function loadFaculty() {
+    try {
+        const res = await api.getOrgUsage(_orgId, 7);
+        const usage = (res && res.usage) || { by_route: [], by_day: [], days: 7 };
+        let totCalls = 0, totIn = 0, totOut = 0, conscienceCalls = 0;
+        for (const r of usage.by_route) {
+            totCalls += r.calls || 0;
+            totIn += r.tokens_in || 0;
+            totOut += r.tokens_out || 0;
+            if (r.route === 'conscience') conscienceCalls = r.calls || 0;
+        }
+        const govPct = totCalls ? Math.round((conscienceCalls / totCalls) * 100) : 0;
+        const stats = `
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                ${stat(`Calls (last ${usage.days} days)`, totCalls.toLocaleString())}
+                ${stat('Tokens in', fmtTokens(totIn))}
+                ${stat('Tokens out', fmtTokens(totOut))}
+                ${stat('Conscience share', govPct + '%', 'text-indigo-600 dark:text-indigo-400')}
+            </div>`;
+        const rows = usage.by_route.map(r => `
+            <tr class="border-t border-gray-100 dark:border-neutral-800">
+                <td class="py-2 pr-3">${esc(ROUTE_LABELS[r.route] || r.route)}</td>
+                <td class="py-2 pr-3 tabular-nums">${(r.calls || 0).toLocaleString()}</td>
+                <td class="py-2 pr-3 tabular-nums">${fmtTokens(r.tokens_in)}</td>
+                <td class="py-2 tabular-nums">${fmtTokens(r.tokens_out)}</td>
+            </tr>`).join('');
+        const table = usage.by_route.length ? `
+            <table class="w-full text-sm text-left">
+                <thead>
+                    <tr class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                        <th class="pb-2 pr-3">Faculty route</th>
+                        <th class="pb-2 pr-3">Calls</th>
+                        <th class="pb-2 pr-3">Tokens in</th>
+                        <th class="pb-2">Tokens out</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>` : '<p class="text-sm text-gray-500 dark:text-gray-400">No LLM traffic recorded in this window.</p>';
+        setSection('obs-faculty', cardTitle('Faculty load', stats + table));
+    } catch (e) {
+        setSection('obs-faculty', cardTitle('Faculty load', sectionError('faculty load', e)));
+    }
+}

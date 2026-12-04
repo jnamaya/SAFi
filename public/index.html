@@ -557,6 +557,16 @@ const theme = localStorage.theme;
                           Audit Hub
                         </button>
                       </li>
+                      <li>
+                        <button data-tab="observability" id="nav-observability"
+                          class="sidebar-item w-full flex items-center gap-3 px-6 py-2.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:text-gray-900 dark:hover:text-white transition-colors hidden">
+                          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M2.25 12h3l2.25-6 3.75 12 2.25-6h3.75l1.5 3h2.25"></path>
+                          </svg>
+                          Observability
+                        </button>
+                      </li>
                     </ul>
                   </div>
 
@@ -696,6 +706,7 @@ const theme = localStorage.theme;
                   <p class="text-sm text-gray-500 dark:text-gray-400 -mt-2 mb-6">Human oversight of sampled AI turns: approve or override with a documented reason. Dispositions are appended to each record's tamper-evident audit trail.</p>
                   <div id="review-content"></div>
                 </div>
+                <div id="tab-observability" class="tab-content hidden"></div>
                 <div id="tab-dashboard" class="tab-content hidden">
                   
                 </div>

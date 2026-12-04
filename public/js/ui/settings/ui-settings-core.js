@@ -7,6 +7,7 @@ import { renderSettingsGovernanceTab } from './ui-settings-governance.js';
 import { renderSettingsAppTab } from './ui-settings-app.js';
 import { renderSettingsHelpTab } from './ui-settings-help.js';
 import { renderSettingsComplianceTab } from './ui-settings-compliance.js';
+import { renderSettingsObservabilityTab, stopObservabilityPolling } from './ui-settings-observability.js';
 import { renderSettingsReviewTab, setReviewCurrentUser } from './ui-settings-review.js';
 import { renderSettingsKnowledgeTab, setKnowledgeCurrentUser,
          stopPolling as stopKnowledgePolling } from './ui-settings-knowledge.js';
@@ -82,6 +83,8 @@ export function setupControlPanelTabs() {
                 renderSettingsIdentityTab();
             } else if (tabId === 'compliance') {
                 renderSettingsComplianceTab();
+            } else if (tabId === 'observability') {
+                renderSettingsObservabilityTab();
             } else if (tabId === 'review') {
                 renderSettingsReviewTab();
             } else if (tabId === 'profile') {
@@ -115,6 +118,7 @@ export function setupControlPanelTabs() {
             }
 
             if (tabId !== 'knowledge') stopKnowledgePolling();
+            if (tabId !== 'observability') stopObservabilityPolling();
         });
     });
 }
