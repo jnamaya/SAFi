@@ -55,6 +55,18 @@ class TestOpenAIToolMessages(unittest.TestCase):
         self.assertEqual(msgs[4]["tool_calls"][0]["function"]["name"], "bash")
         self.assertEqual(msgs[5]["content"], "total 12")
 
+    def test_omitted_placeholder_stripped_from_assistant_tool_args(self):
+        prompt = (
+            "build site\n\n"
+            "TOOL RESULT — write called with {'path': 'index.html', 'content': '<omitted from tool-call history: full 3141 chars (sha256:26125850498a) written intact to disk - do NOT re-read or rewrite>'}\n"
+            "Successfully wrote index.html (3141 bytes)."
+        )
+        msgs = _build_openai_messages("sys", prompt, self.tools)
+        self.assertEqual([m["role"] for m in msgs], ["system", "user", "assistant", "tool"])
+        parsed_args = json.loads(msgs[2]["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(parsed_args, {"path": "index.html"})
+        self.assertNotIn("omitted from tool-call history", msgs[2]["tool_calls"][0]["function"]["arguments"])
+
     def test_no_tools_keeps_two_messages(self):
         prompt = "hi\n\nTOOL RESULT — bash called with {'command': 'uptime'}\nExit code 0"
         msgs = _build_openai_messages("sys", prompt, None)

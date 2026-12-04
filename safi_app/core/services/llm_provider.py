@@ -45,18 +45,26 @@ def _parse_tool_args_json(raw_args: str) -> str:
     text = (raw_args or "").strip()
     if not text:
         return "{}"
+    parsed = None
     try:
-        parsed = json.loads(text)
-        if isinstance(parsed, dict):
-            return json.dumps(parsed, ensure_ascii=False)
+        cand = json.loads(text)
+        if isinstance(cand, dict):
+            parsed = cand
     except Exception:
         pass
-    try:
-        parsed = ast.literal_eval(text)
-        if isinstance(parsed, dict):
-            return json.dumps(parsed, ensure_ascii=False)
-    except Exception:
-        pass
+    if parsed is None:
+        try:
+            cand = ast.literal_eval(text)
+            if isinstance(cand, dict):
+                parsed = cand
+        except Exception:
+            pass
+    if parsed is not None:
+        cleaned = {
+            k: v for k, v in parsed.items()
+            if not (isinstance(v, str) and "<omitted from tool-call history:" in v)
+        }
+        return json.dumps(cleaned, ensure_ascii=False)
     return json.dumps({"raw_arguments": text}, ensure_ascii=False)
 
 
