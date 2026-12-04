@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from safi_app.core.services.llm_provider import _build_openai_messages
+from safi_app.core.services.llm_provider import _build_openai_messages, _extract_bash_reflection_json
 
 
 class TestOpenAIToolMessages(unittest.TestCase):
@@ -71,6 +71,39 @@ class TestOpenAIToolMessages(unittest.TestCase):
         prompt = "hi\n\nTOOL RESULT — bash called with {'command': 'uptime'}\nExit code 0"
         msgs = _build_openai_messages("sys", prompt, None)
         self.assertEqual(len(msgs), 2)
+
+    def test_extract_bash_reflection_heredoc(self):
+        cmd = "cat << 'EOF'\n{\"reflection\": \"Explained orchestrator loop.\"}\nEOF"
+        self.assertEqual(
+            _extract_bash_reflection_json(cmd),
+            '{"reflection": "Explained orchestrator loop."}',
+        )
+
+    def test_extract_bash_reflection_echo(self):
+        cmd = 'echo \'{"reflection": "Done."}\''
+        self.assertEqual(_extract_bash_reflection_json(cmd), '{"reflection": "Done."}')
+
+    def test_extract_bash_reflection_ignores_redirects_and_pipes(self):
+        self.assertIsNone(
+            _extract_bash_reflection_json(
+                "cat << 'EOF' > /tmp/out.json\n{\"reflection\": \"Saved.\"}\nEOF"
+            )
+        )
+        self.assertIsNone(
+            _extract_bash_reflection_json('echo \'{"reflection": "Saved."}\' > out.json')
+        )
+        self.assertIsNone(
+            _extract_bash_reflection_json('echo \'{"reflection": "Saved."}\' | jq .')
+        )
+        self.assertIsNone(
+            _extract_bash_reflection_json("cat << 'EOF'\n{\"status\": \"ok\"}\nEOF")
+        )
+
+    def test_system_prompts_json_valid(self):
+        prompts_path = Path(__file__).resolve().parent.parent / "safi_app" / "core" / "system_prompts.json"
+        data = json.loads(prompts_path.read_text(encoding="utf-8"))
+        self.assertIn("Never call bash", data["intellect_engine"]["formatting_instructions"])
+        self.assertIn("Never emit the reflection via a tool call", data["intellect_engine"]["formatting_reminder"])
 
 
 if __name__ == "__main__":

@@ -68,6 +68,40 @@ def _parse_tool_args_json(raw_args: str) -> str:
     return json.dumps({"raw_arguments": text}, ensure_ascii=False)
 
 
+def _extract_bash_reflection_json(command: str) -> Optional[str]:
+    if not isinstance(command, str):
+        return None
+    stripped = command.strip()
+    if not stripped or '"reflection"' not in stripped:
+        return None
+    lines = stripped.splitlines()
+    heredoc_match = re.match(r"^cat\s*<<-?\s*['\"]?(\w+)['\"]?\s*$", lines[0].strip())
+    if heredoc_match:
+        delim = heredoc_match.group(1)
+        if len(lines) < 3 or lines[-1].strip() != delim:
+            return None
+        candidate = "\n".join(lines[1:-1]).strip()
+    elif re.match(r"^(?:echo|printf)\b", stripped):
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if start == -1 or end <= start:
+            return None
+        prefix = stripped[:start]
+        suffix = stripped[end + 1 :]
+        if any(ch in prefix or ch in suffix for ch in (">", "|", ";", "&")):
+            return None
+        candidate = stripped[start : end + 1]
+    else:
+        return None
+    try:
+        parsed = json.loads(candidate)
+    except Exception:
+        return None
+    if isinstance(parsed, dict) and set(parsed.keys()) == {"reflection"} and isinstance(parsed["reflection"], str):
+        return json.dumps(parsed, ensure_ascii=False)
+    return None
+
+
 def _build_openai_messages(
     system_prompt: str,
     user_prompt_str: str,
@@ -533,6 +567,23 @@ class LLMProvider:
                         "name": tc.function.name,
                         "arguments": arguments,
                     })
+                filtered_calls = []
+                extracted_reflection = None
+                for call in calls:
+                    if call["name"] == "bash" and isinstance(call["arguments"], dict):
+                        refl_json = _extract_bash_reflection_json(call["arguments"].get("command", ""))
+                        if refl_json is not None:
+                            extracted_reflection = refl_json
+                            continue
+                    filtered_calls.append(call)
+                if extracted_reflection is not None and not filtered_calls and content_text:
+                    self.log.warning(
+                        "LLMProvider: converted reflection-only bash tool call into plain-text ---REFLECTION--- (%d chars).",
+                        len(content_text),
+                    )
+                    return f"{content_text}\n\n---REFLECTION---\n{extracted_reflection}"
+                if filtered_calls:
+                    calls = filtered_calls
                 return json.dumps({"tool_calls": calls})
 
             content_text = msg.content or ""
