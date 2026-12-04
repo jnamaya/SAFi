@@ -16,6 +16,38 @@ function constraintCount(wr) {
     return 0;
 }
 
+// Export a policy as a downloadable JSON file (same structure the API returns,
+// so it can be re-imported via the wizard or inspected alongside the CLI).
+function exportPolicyJson(policy) {
+    if (!policy) return;
+    const payload = {
+        exported_at: new Date().toISOString(),
+        policy: {
+            name: policy.name,
+            context: policy.context,
+            worldview: policy.worldview,
+            values_weights: policy.values_weights || [],
+            will_rules: policy.will_rules || {},
+            policy_config: policy.policy_config || {},
+            alignment_threshold: policy.alignment_threshold,
+            ethical_memory_threshold: policy.ethical_memory_threshold,
+            id: policy.id,
+            version: policy.version,
+            is_demo: policy.is_demo
+        }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = String(policy.name || 'policy').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'policy';
+    a.href = url;
+    a.download = `policy-${safeName}-${policy.id || 'draft'}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function renderSettingsGovernanceTab() {
     ui._ensureElements();
     const container = ui.elements.cpTabGovernance;
@@ -62,6 +94,7 @@ export async function renderSettingsGovernanceTab() {
                      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end sm:shrink-0">
                          <button class="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white view-policy-btn" data-id="${p.id}">View</button>
                          <button class="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white history-policy-btn" data-id="${p.id}" data-name="${p.name}">History</button>
+                         <button class="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white export-policy-btn" data-id="${p.id}">Export</button>
                          ${canEditPolicy ? `<button class="text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white dup-policy-btn" data-id="${p.id}">Duplicate</button>` : ''}
                          ${canGenerateKey ? `<button class="text-sm text-green-600 hover:underline manage-keys-btn" data-id="${p.id}" data-name="${escapeHtml(p.name)}">API Keys</button>` : ''}
                          ${!readOnlyCard && canEditPolicy ? `
@@ -166,6 +199,16 @@ export async function renderSettingsGovernanceTab() {
 
         container.querySelectorAll('.history-policy-btn').forEach(btn => {
             btn.addEventListener('click', () => openPolicyHistory(btn.dataset.id, btn.dataset.name, canEditPolicy));
+        });
+
+        container.querySelectorAll('.export-policy-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const policy = allPolicies.find(p => p.id === btn.dataset.id);
+                if (policy) {
+                    exportPolicyJson(policy);
+                    ui.showToast(`Exported "${policy.name}" as JSON.`, 'success');
+                }
+            });
         });
 
         container.querySelectorAll('.dup-policy-btn').forEach(btn => {

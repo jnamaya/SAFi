@@ -85,6 +85,7 @@ AGENTS.md
 driver.py
 load.py
 purge_profile.py
+scripts/bench_loop.py
 
 # Database backups / dumps
 *.sql
