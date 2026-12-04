@@ -128,8 +128,9 @@ export async function renderSettingsObservabilityTab() {
 
     let org = null;
     try {
-        org = await api.getMyOrganization();
-    } catch (e) { /* handled below */ }
+        const orgRes = await api.getMyOrganization();
+        org = orgRes && (orgRes.organization || orgRes);
+    } catch (e) { }
     if (!org || !org.id) {
         container.innerHTML = `
             <div class="settings-page-header"><h1>Observability</h1></div>
