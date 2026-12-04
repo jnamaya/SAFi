@@ -1007,6 +1007,7 @@ class SAFi:
                 "parameters": params,
                 "decision": decision,
                 "reason": reason,
+                "risk_class": _entry.get("risk_class"),
             }
             if server_result is not None:
                 entry["executed_by"] = "server"
@@ -1064,6 +1065,7 @@ class SAFi:
             "tool_calls": entries,
             "tool_name": first["tool_name"],
             "parameters": first["parameters"],
+            "risk_class": first.get("risk_class"),
             "messageId": message_id,
             "newTitle": new_title,
             "willDecision": "approve",
@@ -1752,6 +1754,7 @@ class SAFi:
                         "type": "tool_call",
                         "tool_name": tool_name,
                         "parameters": safe_parameters,
+                        "risk_class": tool_audit[-1].get("risk_class") if tool_audit else None,
                         "messageId": message_id,
                         "newTitle": new_title,
                         "willDecision": tool_decision,
@@ -1857,6 +1860,7 @@ class SAFi:
                     "type": "tool_call",
                     "tool_name": tool_name,
                     "parameters": safe_parameters,
+                    "risk_class": tool_audit[-1].get("risk_class") if tool_audit else None,
                     "messageId": message_id,
                     "newTitle": new_title,
                     "willDecision": tool_decision,

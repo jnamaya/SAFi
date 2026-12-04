@@ -1165,6 +1165,19 @@ def _add_diff_stats_line(items: List[Any], adds: int, dels: int) -> None:
     items.append(line)
 
 
+def _risk_badge_style(risk_class: str) -> str:
+    rc = (risk_class or "").strip().upper()
+    if rc == "R1":
+        return "dim green"
+    if rc == "R2":
+        return "cyan"
+    if rc == "R3":
+        return f"bold {COLOR_WARN}"
+    if rc == "R4":
+        return f"bold {COLOR_FAIL}"
+    return "dim"
+
+
 def print_tool_proposal(name: str, args: Dict[str, Any], res: Dict[str, Any]):
     _record_turn_telemetry(res)
     if name in ("todowrite", "todo_write"):
@@ -1173,6 +1186,8 @@ def print_tool_proposal(name: str, args: Dict[str, Any], res: Dict[str, Any]):
     will_decision = res.get("willDecision", "approved")
     will_reason = res.get("willReason")
     is_approved = will_decision in ("approve", "approved")
+    risk_class = (res.get("risk_class") or res.get("riskClass") or "").strip().upper()
+    risk_tag = f" [{risk_class}]" if risk_class else ""
 
     items = []
 
@@ -1185,14 +1200,18 @@ def print_tool_proposal(name: str, args: Dict[str, Any], res: Dict[str, Any]):
             clean_reason = will_reason.rstrip(" .")
             suffix = " [approved ✓]"
             prefix_len = len(f"● SAFi -> {name}  # ")
-            avail = max((console.width or 80) - prefix_len - len(suffix) - (CLI_MARGIN * 2) - 2, 15)
+            avail = max((console.width or 80) - prefix_len - len(suffix) - len(risk_tag) - (CLI_MARGIN * 2) - 2, 15)
             if len(clean_reason) > avail:
                 clean_reason = clean_reason[:avail - 1].rstrip() + "…"
             title_line.append(f"  # {clean_reason}{suffix}", style="dim")
         else:
             title_line.append("  # approved ✓", style="dim")
+        if risk_tag:
+            title_line.append(risk_tag, style=_risk_badge_style(risk_class))
     else:
         title_line.append("  [BLOCKED]", style=f"bold {COLOR_FAIL}")
+        if risk_tag:
+            title_line.append(risk_tag, style=_risk_badge_style(risk_class))
         if will_reason:
             title_line.append(f"  # {will_reason}", style="dim")
     items.append(title_line)
@@ -1579,10 +1598,12 @@ def print_compact_tool_execution(
     is_error = _result_is_error(result)
     args_str = _summarize_args(name, args)
     count_str = _format_compact_result_count(name, result)
+    risk_class = (res.get("risk_class") or res.get("riskClass") or "").strip().upper()
+    risk_tag = f" [{risk_class}]" if risk_class else ""
     suffix = "  # approved ✖" if is_error else "  # approved ✓"
 
     prefix_len = len(f"● SAFi -> {name}  ")
-    tail_len = len(f" · {count_str}{suffix}")
+    tail_len = len(f" · {count_str}{suffix}{risk_tag}")
     margin = CLI_MARGIN if getattr(console, "is_terminal", False) else 0
     avail_args = max((console.width or 80) - (margin * 2) - prefix_len - tail_len - 2, 16)
     if len(args_str) > avail_args:
@@ -1599,6 +1620,8 @@ def print_compact_tool_execution(
         line.append("✖", style=f"bold {COLOR_FAIL}")
     else:
         line.append("  # approved ✓", style="dim")
+    if risk_tag:
+        line.append(risk_tag, style=_risk_badge_style(risk_class))
 
     if _active_todos:
         total = len(_active_todos)
