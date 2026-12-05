@@ -947,13 +947,19 @@ def list_available_tools():
         )
 
         ceiling = policy_tool_ceiling(policy_id)
-        if ceiling is not None:
-            from ..core.tool_connectors import expand_connectors
-            for category in tools:
-                for tool in category.get('tools', []):
+        from ..core.faculties.will import WillGate
+        from ..core.tool_connectors import expand_connectors
+        for category in tools:
+            for tool in category.get('tools', []):
+                if ceiling is not None:
                     tool['allowed_by_policy'] = bool(
                         set(expand_connectors([tool['name']])) <= ceiling
                     )
+                try:
+                    rc, _ = WillGate.classify_tool_risk(tool['name'], {}, {})
+                except Exception:
+                    rc = 'R1'
+                tool['risk_class'] = rc
         return jsonify({
             "ok": True,
             "tools": tools,

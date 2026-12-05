@@ -45,6 +45,20 @@ function officeNote() {
         </div>`;
 }
 
+const RISK_PILL_STYLES = {
+    R0: { label: 'R0', title: 'R0 · Read-Only / Inspection', style: 'background:rgba(34,197,94,0.14);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
+    R1: { label: 'R1', title: 'R1 · Workspace Writes & Builds', style: 'background:rgba(34,197,94,0.14);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
+    R2: { label: 'R2', title: 'R2 · Deletions & Shell/System Changes', style: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)' },
+    R3: { label: 'R3', title: 'R3 · External Actions & Deploys', style: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)' },
+    R4: { label: 'R4', title: 'R4 · Critical / Always Hard-Blocked', style: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
+};
+
+function riskPillHtml(riskClass) {
+    const meta = RISK_PILL_STYLES[String(riskClass || '').toUpperCase()];
+    if (!meta) return '';
+    return `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="${meta.style}" title="${meta.title}">${meta.label}</span>`;
+}
+
 function buildToolCard(tool, isSelected, onToggle, afterToggle) {
     const checked = isSelected(tool.name);
     const card = document.createElement('label');
@@ -54,9 +68,10 @@ function buildToolCard(tool, isSelected, onToggle, afterToggle) {
         <div class="shrink-0 mt-1">
             <div class="${boxClass(checked)}">${checked ? CHECK_SVG : ''}</div>
         </div>
-        <div>
-            <div class="font-bold text-sm text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                ${tool.label || tool.name}
+        <div class="min-w-0 flex-1">
+            <div class="font-bold text-sm text-gray-900 dark:text-gray-100 flex items-center flex-wrap gap-1.5">
+                <span>${tool.label || tool.name}</span>
+                ${riskPillHtml(tool.risk_class)}
                 ${tool.name === 'get_stock_price' ? '<span class="text-[10px] bg-green-100 text-green-800 px-1.5 rounded">Popular</span>' : ''}
             </div>
             <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">${tool.description || ''}</p>
