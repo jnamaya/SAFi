@@ -99,7 +99,10 @@ export function renderWillStep(container, policyData) {
             <!-- AUTHORIZED TOOLS -->
             <div class="bg-white dark:bg-neutral-900 border border-green-200 dark:border-green-900/40 rounded-xl p-5">
                 <div class="mb-4">
-                    <h3 class="font-bold text-green-700 dark:text-green-300">Authorized Tools</h3>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-bold text-green-700 dark:text-green-300">Authorized Tools</h3>
+                        <button type="button" id="pw-risk-guide-link" class="text-xs font-medium text-green-600 dark:text-green-400 hover:underline cursor-pointer">View R0-R4 Risk Classification</button>
+                    </div>
                     <p class="text-xs text-gray-500 mt-0.5">The tools agents under this policy are allowed to use. An agent created under this policy can only enable tools you check here — anything else is blocked before it runs. <strong>Check nothing to authorize no tools at all.</strong></p>
                 </div>
                 <div id="pw-tools-loading" class="flex items-center gap-2 text-sm text-gray-500">
@@ -291,6 +294,13 @@ export function renderWillStep(container, policyData) {
             </details>
         </div>
     `;
+
+    const pwRiskGuide = document.getElementById('pw-risk-guide-link');
+    if (pwRiskGuide) {
+        pwRiskGuide.addEventListener('click', () => {
+            import('../settings/ui-settings-governance.js').then(m => m.openRiskClassificationModal(null));
+        });
+    }
 
     loadToolCategories(policyData.id || null).then(categories => {
         const loading = document.getElementById('pw-tools-loading');

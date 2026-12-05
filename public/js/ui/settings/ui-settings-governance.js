@@ -125,7 +125,10 @@ export async function renderSettingsGovernanceTab() {
 
         container.innerHTML = `
             <div class="settings-page-header">
-                <h1>Policies</h1>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h1>Policies</h1>
+                    <button type="button" id="btn-risk-class-guide" class="text-xs font-medium text-green-600 dark:text-green-400 hover:underline cursor-pointer">View R0-R4 Risk Classification</button>
+                </div>
                 <p>Create policies for specific business units, teams, or use cases — HR, Finance, Legal, Customer Service, and so on. Each agent is assigned one policy that defines its purpose &amp; voice, standards, scope, and rules.</p>
             </div>
 
@@ -191,6 +194,11 @@ export async function renderSettingsGovernanceTab() {
             });
         });
 
+        const riskGuideBtn = document.getElementById('btn-risk-class-guide');
+        if (riskGuideBtn) {
+            riskGuideBtn.addEventListener('click', () => openRiskClassificationModal(null));
+        }
+
         container.querySelectorAll('.policy-risk-info-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const policy = allPolicies.find(p => p.id === btn.dataset.id);
@@ -252,10 +260,11 @@ function escGov(s) {
     return div.innerHTML;
 }
 
-function openRiskClassificationModal(policy) {
+export function openRiskClassificationModal(policy = null) {
     const existing = document.getElementById('gov-risk-class-modal');
     if (existing) existing.remove();
 
+    const hasPolicy = Boolean(policy && policy.name);
     const wr = (policy && policy.will_rules && !Array.isArray(policy.will_rules)) ? policy.will_rules : {};
     const maxRisk = String(wr.max_tool_risk_class || 'R2').toUpperCase();
     const order = { R0: 0, R1: 1, R2: 2, R3: 3, R4: 4 };
@@ -283,11 +292,11 @@ function openRiskClassificationModal(policy) {
         },
         {
             key: 'R2',
-            name: wr.allow_sudo ? 'Deletions & System/Shell Changes' : 'Workspace Deletions & Shell Commands',
+            name: hasPolicy && !wr.allow_sudo ? 'Workspace Deletions & Shell Commands' : 'Deletions & System/Shell Changes',
             pill: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)',
-            examples: wr.allow_sudo
-                ? 'delete, remove, rm, unlink, truncate, shred, tee; general bash / sys-exec commands; authorized sysadmin config writes (/etc/nginx, /etc/apache2, /etc/ssl, /etc/systemd).'
-                : 'delete, remove, rm, unlink, truncate, shred, tee; general workspace bash commands (system directories like /etc, /var, /usr, and sudo/ssh remain hard-blocked at R4).',
+            examples: hasPolicy && !wr.allow_sudo
+                ? 'delete, remove, rm, unlink, truncate, shred, tee; general workspace bash commands (system directories like /etc, /var, /usr, and sudo/ssh remain hard-blocked at R4).'
+                : 'delete, remove, rm, unlink, truncate, shred, tee; general bash / sys-exec commands; authorized sysadmin config writes (/etc/nginx, /etc/apache2, /etc/ssl, /etc/systemd).',
         },
         {
             key: 'R3',
@@ -315,9 +324,7 @@ function openRiskClassificationModal(policy) {
                     <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;${t.pill}">${t.key}</span>
                 </td>
                 <td style="padding:10px 12px;font-weight:600;white-space:nowrap;vertical-align:top;color:${textMain};">${t.name}</td>
-                <td style="padding:10px 12px;white-space:nowrap;vertical-align:top;">
-                    <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${statusStyle}">${statusText}</span>
-                </td>
+                ${hasPolicy ? `<td style="padding:10px 12px;white-space:nowrap;vertical-align:top;"><span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${statusStyle}">${statusText}</span></td>` : ''}
                 <td style="padding:10px 12px;font-size:12px;line-height:1.45;color:${textMuted};">${t.examples}</td>
             </tr>`;
     }).join('');
@@ -333,11 +340,18 @@ function openRiskClassificationModal(policy) {
             </div>`;
     };
 
-    const customBlock = [
+    const customBlock = hasPolicy ? [
         customList('Policy R4 Forbidden Paths', wr.forbidden_paths),
         customList('Policy R4 Forbidden Shell Patterns', wr.forbidden_shell_patterns),
         customList('Policy R4 Forbidden Executables', wr.forbidden_executables),
-    ].filter(Boolean).join('');
+    ].filter(Boolean).join('') : '';
+
+    const modalTitle = hasPolicy
+        ? `Tool Risk Classification (R0-R4) · ${escGov(policy.name)}`
+        : 'SAFi Tool Risk Classification (R0-R4)';
+    const modalSubtitle = hasPolicy
+        ? `Policy ceiling: <strong>${escGov(maxRisk)}</strong> (everything above ${escGov(maxRisk)} is blocked by default; R4 is always hard-blocked).`
+        : 'Every tool call is classified into R0-R4 before execution. Actions above a policy ceiling are blocked by default; R4 is always hard-blocked.';
 
     const modal = document.createElement('div');
     modal.id = 'gov-risk-class-modal';
@@ -346,8 +360,8 @@ function openRiskClassificationModal(policy) {
         <div style="background:${bgSurface};color:${textMain};border:1px solid ${borderCol};border-radius:12px;width:100%;max-width:920px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.45);">
             <div style="background:${bgHeader};border-bottom:1px solid ${borderCol};padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
                 <div>
-                    <h3 style="margin:0;font-size:14px;font-weight:700;color:${textMain};">Tool Risk Classification (R0-R4) · ${escGov(policy.name)}</h3>
-                    <p style="margin:2px 0 0;font-size:12px;color:${textMuted};">Policy ceiling: <strong>${escGov(maxRisk)}</strong> (everything above ${escGov(maxRisk)} is blocked by default; R4 is always hard-blocked).</p>
+                    <h3 style="margin:0;font-size:14px;font-weight:700;color:${textMain};">${modalTitle}</h3>
+                    <p style="margin:2px 0 0;font-size:12px;color:${textMuted};">${modalSubtitle}</p>
                 </div>
                 <button type="button" id="gov-risk-modal-close" style="font-size:12px;padding:5px 12px;border-radius:6px;border:1px solid ${borderCol};background:${bgSurface};color:${textMuted};cursor:pointer;">Close</button>
             </div>
@@ -358,7 +372,7 @@ function openRiskClassificationModal(policy) {
                             <tr style="color:${textMuted};font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">
                                 <th style="padding:8px 12px;">Level</th>
                                 <th style="padding:8px 12px;">Category</th>
-                                <th style="padding:8px 12px;">This Policy</th>
+                                ${hasPolicy ? '<th style="padding:8px 12px;">This Policy</th>' : ''}
                                 <th style="padding:8px 12px;">Tools &amp; Operations Included</th>
                             </tr>
                         </thead>
