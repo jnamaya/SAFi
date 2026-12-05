@@ -72,7 +72,8 @@ export async function renderSettingsGovernanceTab() {
         const demoPolicies = [];
         const myPolicies = allPolicies;
 
-        const riskBadgeHtml = (wr) => {
+        const riskBadgeHtml = (p) => {
+            const wr = p.will_rules;
             const rc = (wr && !Array.isArray(wr) && wr.max_tool_risk_class ? String(wr.max_tool_risk_class) : 'R2').toUpperCase();
             const styles = {
                 R1: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)',
@@ -80,7 +81,7 @@ export async function renderSettingsGovernanceTab() {
                 R3: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)',
             };
             const st = styles[rc] || styles.R2;
-            return `<span class="px-2 py-1 text-xs rounded-full font-semibold" style="${st}">Max Risk: ${rc} · R4 Blocked</span>`;
+            return `<button type="button" class="policy-risk-info-btn px-2 py-1 text-xs rounded-full font-semibold underline hover:opacity-80 cursor-pointer" data-id="${p.id}" style="${st}" title="View R0-R4 Tool Risk Classification">Max Risk: ${rc} · R4 Blocked</button>`;
         };
 
         const renderPolicyCard = (p, isReadOnly) => {
@@ -100,7 +101,7 @@ export async function renderSettingsGovernanceTab() {
                              <span class="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 text-xs rounded-full font-medium">
                                 ${constraintCount(p.will_rules)} Constraints
                              </span>
-                             ${riskBadgeHtml(p.will_rules)}
+                             ${riskBadgeHtml(p)}
                          </div>
                      </div>
                      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end sm:shrink-0">
@@ -190,6 +191,13 @@ export async function renderSettingsGovernanceTab() {
             });
         });
 
+        container.querySelectorAll('.policy-risk-info-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const policy = allPolicies.find(p => p.id === btn.dataset.id);
+                if (policy) openRiskClassificationModal(policy);
+            });
+        });
+
         container.querySelectorAll('.view-policy-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const policy = allPolicies.find(p => p.id === btn.dataset.id);
@@ -242,6 +250,138 @@ function escGov(s) {
     const div = document.createElement('div');
     div.textContent = String(s ?? '');
     return div.innerHTML;
+}
+
+function openRiskClassificationModal(policy) {
+    const existing = document.getElementById('gov-risk-class-modal');
+    if (existing) existing.remove();
+
+    const wr = (policy && policy.will_rules && !Array.isArray(policy.will_rules)) ? policy.will_rules : {};
+    const maxRisk = String(wr.max_tool_risk_class || 'R2').toUpperCase();
+    const order = { R0: 0, R1: 1, R2: 2, R3: 3, R4: 4 };
+    const maxNum = order[maxRisk] ?? 2;
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const bgSurface = isDark ? '#171717' : '#ffffff';
+    const bgHeader = isDark ? '#1f1f1f' : '#f9fafb';
+    const borderCol = isDark ? '#2e2e2e' : '#e5e7eb';
+    const textMain = isDark ? '#f5f5f5' : '#111827';
+    const textMuted = isDark ? '#a3a3a3' : '#6b7280';
+
+    const tiers = [
+        {
+            key: 'R0',
+            name: 'Read-Only / Inspection',
+            pill: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)',
+            examples: 'read, grep, glob, list, search, find, view, cat; read-only shell commands (ls, pwd, echo, git status, git log, git diff).',
+        },
+        {
+            key: 'R1',
+            name: 'Workspace Writes & Builds',
+            pill: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)',
+            examples: 'write, edit, patch, create, append, update, task delegation; dev/build commands (git commit, git push, npm, pip, cargo, make).',
+        },
+        {
+            key: 'R2',
+            name: 'Deletions & System/Shell Changes',
+            pill: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)',
+            examples: 'delete, remove, rm, unlink, truncate, shred, tee; general bash / sys-exec commands; sysadmin config writes (/etc/nginx, /etc/apache2, /etc/ssl, /etc/systemd).',
+        },
+        {
+            key: 'R3',
+            name: 'External Actions & Deploys',
+            pill: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)',
+            examples: 'send_email, post_webhook, external_api; tools prefixed with send_, post_, publish_, deploy_, broadcast_.',
+        },
+        {
+            key: 'R4',
+            name: 'Critical / Always Hard-Blocked',
+            pill: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)',
+            examples: 'Forbidden paths (/etc/shadow, private SSH keys, .aws/credentials, secrets.json, .kube, .docker), forbidden shell patterns (mkfs, dd if=, chmod 777, curl | bash, mass deletion on /), and sudo/ssh on non-privileged policies.',
+        },
+    ];
+
+    const rowsHtml = tiers.map(t => {
+        const allowed = t.key !== 'R4' && order[t.key] <= maxNum;
+        const statusStyle = allowed
+            ? 'background:rgba(34,197,94,0.14);color:#16a34a;border:1px solid rgba(34,197,94,0.3)'
+            : 'background:rgba(239,68,68,0.14);color:#ef4444;border:1px solid rgba(239,68,68,0.3)';
+        const statusText = allowed ? 'Allowed' : 'Blocked';
+        return `
+            <tr style="border-top:1px solid ${borderCol};">
+                <td style="padding:10px 12px;white-space:nowrap;vertical-align:top;">
+                    <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;${t.pill}">${t.key}</span>
+                </td>
+                <td style="padding:10px 12px;font-weight:600;white-space:nowrap;vertical-align:top;color:${textMain};">${t.name}</td>
+                <td style="padding:10px 12px;white-space:nowrap;vertical-align:top;">
+                    <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;${statusStyle}">${statusText}</span>
+                </td>
+                <td style="padding:10px 12px;font-size:12px;line-height:1.45;color:${textMuted};">${t.examples}</td>
+            </tr>`;
+    }).join('');
+
+    const customList = (label, arr) => {
+        if (!Array.isArray(arr) || !arr.length) return '';
+        return `
+            <div style="margin-top:10px;">
+                <div style="font-size:11px;font-weight:600;color:${textMuted};margin-bottom:4px;">${label}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                    ${arr.map(x => `<span style="font-family:monospace;font-size:11px;padding:2px 7px;border-radius:5px;border:1px solid ${borderCol};background:${bgHeader};color:${textMain};">${escGov(x)}</span>`).join('')}
+                </div>
+            </div>`;
+    };
+
+    const customBlock = [
+        customList('Policy R4 Forbidden Paths', wr.forbidden_paths),
+        customList('Policy R4 Forbidden Shell Patterns', wr.forbidden_shell_patterns),
+        customList('Policy R4 Forbidden Executables', wr.forbidden_executables),
+    ].filter(Boolean).join('');
+
+    const modal = document.createElement('div');
+    modal.id = 'gov-risk-class-modal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,0.68);backdrop-filter:blur(3px);';
+    modal.innerHTML = `
+        <div style="background:${bgSurface};color:${textMain};border:1px solid ${borderCol};border-radius:12px;width:100%;max-width:920px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.45);">
+            <div style="background:${bgHeader};border-bottom:1px solid ${borderCol};padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
+                <div>
+                    <h3 style="margin:0;font-size:14px;font-weight:700;color:${textMain};">Tool Risk Classification (R0-R4) · ${escGov(policy.name)}</h3>
+                    <p style="margin:2px 0 0;font-size:12px;color:${textMuted};">Policy ceiling: <strong>${escGov(maxRisk)}</strong> (everything above ${escGov(maxRisk)} is blocked by default; R4 is always hard-blocked).</p>
+                </div>
+                <button type="button" id="gov-risk-modal-close" style="font-size:12px;padding:5px 12px;border-radius:6px;border:1px solid ${borderCol};background:${bgSurface};color:${textMuted};cursor:pointer;">Close</button>
+            </div>
+            <div style="padding:16px 20px;overflow-y:auto;flex:1;min-height:0;">
+                <div style="overflow-x:auto;">
+                    <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;">
+                        <thead>
+                            <tr style="color:${textMuted};font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">
+                                <th style="padding:8px 12px;">Level</th>
+                                <th style="padding:8px 12px;">Category</th>
+                                <th style="padding:8px 12px;">This Policy</th>
+                                <th style="padding:8px 12px;">Tools &amp; Operations Included</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>
+                ${customBlock ? `<div style="margin-top:16px;padding-top:14px;border-top:1px solid ${borderCol};">${customBlock}</div>` : ''}
+            </div>
+        </div>
+    `;
+
+    const close = () => {
+        modal.remove();
+        document.removeEventListener('keydown', onKey);
+    };
+    const onKey = (ev) => {
+        if (ev.key === 'Escape') close();
+    };
+    modal.addEventListener('click', (ev) => {
+        if (ev.target === modal) close();
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(modal);
+    const closeBtn = document.getElementById('gov-risk-modal-close');
+    if (closeBtn) closeBtn.addEventListener('click', close);
 }
 
 async function renderPolicyApprovals() {
