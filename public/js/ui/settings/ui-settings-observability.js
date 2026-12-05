@@ -374,41 +374,47 @@ async function loadTelemetryAndProductivity() {
         setSection('obs-productivity', cardTitle('Productivity Hub', agentTable + userTable + formulaNote));
 
         const recentBlocked = data.recent_blocked || [];
+        const recentLoops = data.recent_loop_stops || [];
         const pillMap = Object.fromEntries(riskMeta.map(m => [m.key, m.pillStyle]));
-        const kindBadge = k => k === 'loop_guard'
-            ? `<span class="px-1.5 py-0.5 rounded font-semibold" style="background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)">Loop Guard</span>`
-            : `<span class="px-1.5 py-0.5 rounded font-semibold" style="background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)">Policy Block</span>`;
-        const blockedBody = recentBlocked.length
-            ? `<div class="overflow-x-auto">
+        const renderActionTable = (items, isLoop) => `
+            <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left">
                     <thead>
                         <tr class="text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-neutral-800">
                             <th class="pb-2 pr-3 font-medium">Time</th>
                             <th class="pb-2 pr-3 font-medium">User</th>
                             <th class="pb-2 pr-3 font-medium">Agent</th>
-                            <th class="pb-2 pr-3 font-medium">Type</th>
                             <th class="pb-2 pr-3 font-medium">Risk</th>
                             <th class="pb-2 pr-3 font-medium">Tool &amp; Target</th>
                             <th class="pb-2 font-medium">Reason</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
-                        ${recentBlocked.map(b => `
+                        ${items.map(b => `
                             <tr>
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono">${fmtDate(b.timestamp)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-700 dark:text-gray-300">${esc(b.user)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">${esc(b.agent)}</td>
-                                <td class="py-2 pr-3 whitespace-nowrap">${kindBadge(b.kind)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold" style="${pillMap[b.risk_class] || pillMap.R4}">${esc(b.risk_class || 'R4')}</span></td>
                                 <td class="py-2 pr-3 font-mono text-gray-800 dark:text-gray-200 max-w-xs truncate" title="${esc(b.target || '')}"><strong>${esc(b.tool)}</strong>${b.target ? ` <span class="text-gray-500 dark:text-gray-400">${esc(b.target)}</span>` : ''}</td>
-                                <td class="py-2 ${b.kind === 'loop_guard' ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">${esc(b.reason)}</td>
+                                <td class="py-2 ${isLoop ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">${esc(b.reason)}</td>
                             </tr>
                         `).join('')}
                     </tbody>
                 </table>
-               </div>`
-            : `<p class="text-sm text-gray-500 dark:text-gray-400">No policy blocks or loop-guard stops in this window.</p>`;
-        setSection('obs-blocked', cardTitle(`Recent Refusals & Loop-Guard Stops (${recentBlocked.length})`, blockedBody));
+            </div>`;
+        const policyBody = recentBlocked.length
+            ? renderActionTable(recentBlocked, false)
+            : `<p class="text-sm text-gray-500 dark:text-gray-400">No runtime policy blocks in this window.</p>`;
+        const loopDrawer = recentLoops.length
+            ? `<details class="mt-4 pt-3 border-t border-gray-100 dark:border-neutral-800">
+                <summary class="cursor-pointer text-xs font-medium text-amber-500 dark:text-amber-400 select-none">
+                    Model Efficiency: ${recentLoops.length} recent loop-guard / circuit-breaker stop(s)
+                </summary>
+                <div class="mt-3">${renderActionTable(recentLoops, true)}</div>
+               </details>`
+            : '';
+        setSection('obs-blocked', cardTitle(`Recent Policy Blocks (${recentBlocked.length})`, policyBody + loopDrawer));
     } catch (e) {
         if (kpiEl) kpiEl.innerHTML = `<div class="settings-card col-span-full">${sectionError('observability telemetry', e)}</div>`;
         setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', sectionError('risk breakdown', e)));

@@ -383,6 +383,7 @@ def get_org_observability(org_id):
         tool_counts = {}
         tool_durations = []
         recent_blocked = []
+        recent_loop_stops = []
         by_agent = {}
         by_user = {}
         active_users = set()
@@ -478,7 +479,9 @@ def get_org_observability(org_id):
                             te["loop_stopped"] += 1
                         else:
                             te["blocked"] += 1
-                        if len(recent_blocked) < 15:
+                        target_list = recent_loop_stops if is_loop_guard else recent_blocked
+                        limit_n = 10 if is_loop_guard else 15
+                        if len(target_list) < limit_n:
                             target_preview = ""
                             if isinstance(tparams, dict):
                                 for k in ("command", "path", "filePath", "file_path", "target", "url", "query"):
@@ -496,7 +499,7 @@ def get_org_observability(org_id):
                             if len(reason_txt) > 160:
                                 reason_txt = reason_txt[:157] + "..."
                             ts_val = row.get("created_at")
-                            recent_blocked.append({
+                            target_list.append({
                                 "timestamp": utc_isoformat(ts_val) if ts_val else None,
                                 "user": user_label,
                                 "agent": agent,
@@ -562,6 +565,7 @@ def get_org_observability(org_id):
             "risk_classes": risk_classes,
             "top_tools": top_tools,
             "recent_blocked": recent_blocked,
+            "recent_loop_stops": recent_loop_stops,
             "productivity": {
                 "total_runs": total_runs,
                 "approved_runs": approved_runs,
