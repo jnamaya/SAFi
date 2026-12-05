@@ -46,8 +46,6 @@ function officeNote() {
 }
 
 const RISK_PILL_STYLES = {
-    R0: { label: 'R0', title: 'R0 · Read-Only / Inspection', style: 'background:rgba(34,197,94,0.14);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
-    R1: { label: 'R1', title: 'R1 · Workspace Writes & Builds', style: 'background:rgba(34,197,94,0.14);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
     R2: { label: 'R2', title: 'R2 · Deletions & Shell/System Changes', style: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)' },
     R3: { label: 'R3', title: 'R3 · External Actions & Deploys', style: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)' },
     R4: { label: 'R4', title: 'R4 · Critical / Always Hard-Blocked', style: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
