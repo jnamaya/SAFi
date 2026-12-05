@@ -275,10 +275,10 @@ async function loadTelemetryAndProductivity() {
         }
 
         const riskMeta = [
-            { key: 'R1', label: 'R1 Read-Only', bar: 'bg-green-500', pill: GREEN },
-            { key: 'R2', label: 'R2 Reversible Change', bar: 'bg-blue-500', pill: 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200' },
-            { key: 'R3', label: 'R3 Privileged / High-Impact', bar: 'bg-amber-500', pill: AMBER },
-            { key: 'R4', label: 'R4 Destructive / Blocked', bar: 'bg-red-500', pill: RED },
+            { key: 'R1', label: 'R1 Read-Only', barStyle: 'background:#22c55e', pillStyle: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
+            { key: 'R2', label: 'R2 Reversible Change', barStyle: 'background:#3b82f6', pillStyle: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)' },
+            { key: 'R3', label: 'R3 Privileged / High-Impact', barStyle: 'background:#f59e0b', pillStyle: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)' },
+            { key: 'R4', label: 'R4 Destructive / Blocked', barStyle: 'background:#ef4444', pillStyle: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
         ];
         const totalRisk = Math.max(1, riskMeta.reduce((acc, m) => acc + ((rc[m.key] && rc[m.key].total) || 0), 0));
         const hasAnyRisk = riskMeta.some(m => ((rc[m.key] && rc[m.key].total) || 0) > 0);
@@ -290,14 +290,14 @@ async function loadTelemetryAndProductivity() {
                 return `
                     <div class="mb-2.5">
                         <div class="flex items-center justify-between text-xs mb-1">
-                            <span class="px-1.5 py-0.5 rounded font-medium ${m.pill}">${m.label}</span>
+                            <span class="px-2 py-0.5 rounded font-semibold" style="${m.pillStyle}">${m.label}</span>
                             <span class="text-gray-600 dark:text-gray-300">
                                 <strong>${stat.total}</strong> (${pct}%)
                                 ${stat.blocked > 0 ? `<span class="text-red-500 ml-1">· ${stat.blocked} blocked</span>` : ''}
                             </span>
                         </div>
                         <div class="w-full h-2 rounded-full bg-gray-100 dark:bg-neutral-800 overflow-hidden">
-                            <div class="h-full ${m.bar} rounded-full" style="width:${pct}%"></div>
+                            <div class="h-full rounded-full" style="width:${pct}%;${m.barStyle}"></div>
                         </div>
                     </div>`;
             }).join('')
