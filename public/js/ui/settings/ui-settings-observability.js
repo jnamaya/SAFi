@@ -139,7 +139,6 @@ export async function renderSettingsObservabilityTab() {
             <div class="settings-card" id="obs-risk">${spinner()}</div>
             <div class="settings-card" id="obs-productivity">${spinner()}</div>
         </div>
-        <div class="settings-card mb-4" id="obs-blocked">${spinner()}</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div class="settings-card" id="obs-integrity">${spinner()}</div>
             <div class="settings-card" id="obs-model">${spinner()}</div>
@@ -265,7 +264,12 @@ async function loadTelemetryAndProductivity() {
                 <div class="settings-card">
                     <div class="text-xs text-gray-500 dark:text-gray-400">Policy Approval Rate</div>
                     <div class="text-2xl font-bold text-gray-900 dark:text-white mt-1">${approvalStr}</div>
-                    <div class="text-xs ${r4Blocked > 0 ? 'text-red-500 font-medium' : 'text-gray-500 dark:text-gray-400'} mt-1">R4 blocked: ${r4Blocked} · Alignment ${spiritStr}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        ${r4Blocked > 0
+                            ? `<button type="button" data-obs-modal="policy:R4" class="text-red-500 font-medium underline hover:opacity-80 cursor-pointer">R4 blocked: ${r4Blocked}</button>`
+                            : `<span>R4 blocked: 0</span>`}
+                        · Alignment ${spiritStr}
+                    </div>
                 </div>
                 <div class="settings-card">
                     <div class="text-xs text-gray-500 dark:text-gray-400">Est. Time Saved</div>
@@ -294,8 +298,8 @@ async function loadTelemetryAndProductivity() {
                             <span class="px-2 py-0.5 rounded font-semibold" style="${m.pillStyle}">${m.label}</span>
                             <span class="text-gray-600 dark:text-gray-300">
                                 <strong>${stat.total}</strong> (${pct}%)
-                                ${stat.blocked > 0 ? `<span class="text-red-500 ml-1">· ${stat.blocked} policy blocked</span>` : ''}
-                                ${stat.loop_stopped > 0 ? `<span class="text-amber-500 ml-1">· ${stat.loop_stopped} loop guard</span>` : ''}
+                                ${stat.blocked > 0 ? `<button type="button" data-obs-modal="policy:${m.key}" class="text-red-500 ml-1 underline hover:opacity-80 cursor-pointer">· ${stat.blocked} policy blocked</button>` : ''}
+                                ${stat.loop_stopped > 0 ? `<button type="button" data-obs-modal="loop:${m.key}" class="text-amber-500 ml-1 underline hover:opacity-80 cursor-pointer">· ${stat.loop_stopped} loop guard</button>` : ''}
                             </span>
                         </div>
                         <div class="w-full h-2 rounded-full bg-gray-100 dark:bg-neutral-800 overflow-hidden">
@@ -376,50 +380,87 @@ async function loadTelemetryAndProductivity() {
         const recentBlocked = data.recent_blocked || [];
         const recentLoops = data.recent_loop_stops || [];
         const pillMap = Object.fromEntries(riskMeta.map(m => [m.key, m.pillStyle]));
-        const renderActionTable = (items, isLoop) => `
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs text-left">
-                    <thead>
-                        <tr class="text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-neutral-800">
-                            <th class="pb-2 pr-3 font-medium">Time</th>
-                            <th class="pb-2 pr-3 font-medium">User</th>
-                            <th class="pb-2 pr-3 font-medium">Agent</th>
-                            <th class="pb-2 pr-3 font-medium">Risk</th>
-                            <th class="pb-2 pr-3 font-medium">Tool &amp; Target</th>
-                            <th class="pb-2 font-medium">Reason</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
-                        ${items.map(b => `
-                            <tr>
-                                <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono">${fmtDate(b.timestamp)}</td>
-                                <td class="py-2 pr-3 whitespace-nowrap text-gray-700 dark:text-gray-300">${esc(b.user)}</td>
-                                <td class="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">${esc(b.agent)}</td>
-                                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold" style="${pillMap[b.risk_class] || pillMap.R4}">${esc(b.risk_class || 'R4')}</span></td>
-                                <td class="py-2 pr-3 font-mono text-gray-800 dark:text-gray-200 max-w-xs truncate" title="${esc(b.target || '')}"><strong>${esc(b.tool)}</strong>${b.target ? ` <span class="text-gray-500 dark:text-gray-400">${esc(b.target)}</span>` : ''}</td>
-                                <td class="py-2 ${isLoop ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">${esc(b.reason)}</td>
+
+        const openBlocksModal = (spec) => {
+            const [mode, rcFilter] = String(spec || '').split(':');
+            const isLoop = mode === 'loop';
+            const source = isLoop ? recentLoops : recentBlocked;
+            const filtered = rcFilter ? source.filter(b => (b.risk_class || '') === rcFilter) : source;
+            const title = isLoop
+                ? `${rcFilter ? rcFilter + ' ' : ''}Loop-Guard / Circuit-Breaker Stops (${filtered.length})`
+                : `${rcFilter ? rcFilter + ' ' : ''}Policy Blocks (${filtered.length})`;
+
+            const existing = document.getElementById('obs-blocks-modal');
+            if (existing) existing.remove();
+
+            const tableHtml = filtered.length
+                ? `<div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead>
+                            <tr class="text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-neutral-800">
+                                <th class="pb-2 pr-3 font-medium">Time</th>
+                                <th class="pb-2 pr-3 font-medium">User</th>
+                                <th class="pb-2 pr-3 font-medium">Agent</th>
+                                <th class="pb-2 pr-3 font-medium">Risk</th>
+                                <th class="pb-2 pr-3 font-medium">Tool &amp; Target</th>
+                                <th class="pb-2 font-medium">Reason</th>
                             </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>`;
-        const policyBody = recentBlocked.length
-            ? renderActionTable(recentBlocked, false)
-            : `<p class="text-sm text-gray-500 dark:text-gray-400">No runtime policy blocks in this window.</p>`;
-        const loopDrawer = recentLoops.length
-            ? `<details class="mt-4 pt-3 border-t border-gray-100 dark:border-neutral-800">
-                <summary class="cursor-pointer text-xs font-medium text-amber-500 dark:text-amber-400 select-none">
-                    Model Efficiency: ${recentLoops.length} recent loop-guard / circuit-breaker stop(s)
-                </summary>
-                <div class="mt-3">${renderActionTable(recentLoops, true)}</div>
-               </details>`
-            : '';
-        setSection('obs-blocked', cardTitle(`Recent Policy Blocks (${recentBlocked.length})`, policyBody + loopDrawer));
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
+                            ${filtered.map(b => `
+                                <tr>
+                                    <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono">${fmtDate(b.timestamp)}</td>
+                                    <td class="py-2 pr-3 whitespace-nowrap text-gray-700 dark:text-gray-300">${esc(b.user)}</td>
+                                    <td class="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">${esc(b.agent)}</td>
+                                    <td class="py-2 pr-3 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold" style="${pillMap[b.risk_class] || pillMap.R4}">${esc(b.risk_class || 'R4')}</span></td>
+                                    <td class="py-2 pr-3 font-mono text-gray-800 dark:text-gray-200 max-w-xs truncate" title="${esc(b.target || '')}"><strong>${esc(b.tool)}</strong>${b.target ? ` <span class="text-gray-500 dark:text-gray-400">${esc(b.target)}</span>` : ''}</td>
+                                    <td class="py-2 ${isLoop ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">${esc(b.reason)}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                   </div>`
+                : `<p class="text-sm text-gray-500 dark:text-gray-400">No matching events found in the latest records.</p>`;
+
+            const modal = document.createElement('div');
+            modal.id = 'obs-blocks-modal';
+            modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4';
+            modal.style.background = 'rgba(0,0,0,0.65)';
+            modal.innerHTML = `
+                <div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl shadow-2xl w-full max-w-5xl max-h-[80vh] flex flex-col overflow-hidden">
+                    <div class="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-neutral-800">
+                        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">${esc(title)}</h3>
+                        <button type="button" id="obs-blocks-modal-close" class="text-xs px-2.5 py-1 rounded-md border border-gray-200 dark:border-neutral-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800">Close</button>
+                    </div>
+                    <div class="p-5 overflow-y-auto">${tableHtml}</div>
+                </div>
+            `;
+            const close = () => {
+                modal.remove();
+                document.removeEventListener('keydown', onKey);
+            };
+            const onKey = (ev) => {
+                if (ev.key === 'Escape') close();
+            };
+            modal.addEventListener('click', (ev) => {
+                if (ev.target === modal) close();
+            });
+            document.addEventListener('keydown', onKey);
+            document.body.appendChild(modal);
+            const closeBtn = document.getElementById('obs-blocks-modal-close');
+            if (closeBtn) closeBtn.addEventListener('click', close);
+        };
+
+        const tabRoot = document.getElementById('tab-observability');
+        if (tabRoot) {
+            tabRoot.querySelectorAll('[data-obs-modal]').forEach(btn => {
+                btn.addEventListener('click', () => openBlocksModal(btn.dataset.obsModal));
+            });
+        }
     } catch (e) {
         if (kpiEl) kpiEl.innerHTML = `<div class="settings-card col-span-full">${sectionError('observability telemetry', e)}</div>`;
         setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', sectionError('risk breakdown', e)));
         setSection('obs-productivity', cardTitle('Productivity Hub', sectionError('productivity metrics', e)));
-        setSection('obs-blocked', cardTitle('Recent Blocked Actions', sectionError('blocked actions', e)));
     }
 }
 

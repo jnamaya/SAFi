@@ -480,7 +480,7 @@ def get_org_observability(org_id):
                         else:
                             te["blocked"] += 1
                         target_list = recent_loop_stops if is_loop_guard else recent_blocked
-                        limit_n = 10 if is_loop_guard else 15
+                        limit_n = 30 if is_loop_guard else 50
                         if len(target_list) < limit_n:
                             target_preview = ""
                             if isinstance(tparams, dict):
