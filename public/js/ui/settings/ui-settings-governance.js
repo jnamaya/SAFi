@@ -125,11 +125,8 @@ export async function renderSettingsGovernanceTab() {
 
         container.innerHTML = `
             <div class="settings-page-header">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h1>Policies</h1>
-                    <button type="button" id="btn-risk-class-guide" class="text-xs font-medium text-green-600 dark:text-green-400 hover:underline cursor-pointer">View R0-R4 Risk Classification</button>
-                </div>
-                <p>Create policies for specific business units, teams, or use cases — HR, Finance, Legal, Customer Service, and so on. Each agent is assigned one policy that defines its purpose &amp; voice, standards, scope, and rules.</p>
+                <h1>Policies</h1>
+                <p>Create policies for specific business units, teams, or use cases — HR, Finance, Legal, Customer Service, and so on. Each agent is assigned one policy that defines its purpose &amp; voice, standards, scope, and rules. <button type="button" id="btn-risk-class-guide" class="text-green-600 dark:text-green-400 font-medium underline hover:opacity-80 cursor-pointer ml-1">View R0-R4 Risk Classification</button></p>
             </div>
 
             <!-- Policy-change approvals (backlog 57f): policy approvers see
