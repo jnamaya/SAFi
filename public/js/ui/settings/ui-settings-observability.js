@@ -85,9 +85,10 @@ function stat(label, value, tone = 'text-gray-900 dark:text-white') {
 }
 
 const ROUTE_LABELS = {
-    intellect: 'Intellect (drafting)',
-    conscience: 'Conscience (audit)',
-    will: 'Will',
+    intellect: 'Primary inference',
+    conscience: 'Policy audit',
+    will: 'Runtime gate',
+    background: 'Background tasks',
 };
 
 const ALERT_LABELS = {
@@ -263,7 +264,7 @@ async function loadTelemetryAndProductivity() {
                 <div class="settings-card">
                     <div class="text-xs text-gray-500 dark:text-gray-400">Policy Approval Rate</div>
                     <div class="text-2xl font-bold text-gray-900 dark:text-white mt-1">${approvalStr}</div>
-                    <div class="text-xs ${r4Blocked > 0 ? 'text-red-500 font-medium' : 'text-gray-500 dark:text-gray-400'} mt-1">R4 blocked: ${r4Blocked} · Spirit ${spiritStr}</div>
+                    <div class="text-xs ${r4Blocked > 0 ? 'text-red-500 font-medium' : 'text-gray-500 dark:text-gray-400'} mt-1">R4 blocked: ${r4Blocked} · Alignment ${spiritStr}</div>
                 </div>
                 <div class="settings-card">
                     <div class="text-xs text-gray-500 dark:text-gray-400">Est. Time Saved</div>
@@ -334,7 +335,7 @@ async function loadTelemetryAndProductivity() {
                             <th class="pb-1.5 font-medium text-right">Runs</th>
                             <th class="pb-1.5 font-medium text-right">Tools</th>
                             <th class="pb-1.5 font-medium text-right">Avg Time</th>
-                            <th class="pb-1.5 font-medium text-right">Spirit</th>
+                            <th class="pb-1.5 font-medium text-right">Alignment</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
@@ -525,22 +526,23 @@ async function loadAlerts() {
 
 async function loadFaculty() {
     try {
-        const res = await api.getOrgUsage(_orgId, 7);
-        const usage = (res && res.usage) || { by_route: [], by_day: [], days: 7 };
-        let totCalls = 0, totIn = 0, totOut = 0, conscienceCalls = 0;
+        const res = await api.getOrgUsage(_orgId, _windowDays);
+        const usage = (res && res.usage) || { by_route: [], by_day: [], days: _windowDays };
+        let totCalls = 0, totIn = 0, totOut = 0, auditCalls = 0;
         for (const r of usage.by_route) {
             totCalls += r.calls || 0;
             totIn += r.tokens_in || 0;
             totOut += r.tokens_out || 0;
-            if (r.route === 'conscience') conscienceCalls = r.calls || 0;
+            if (r.route === 'conscience') auditCalls = r.calls || 0;
         }
-        const govPct = totCalls ? Math.round((conscienceCalls / totCalls) * 100) : 0;
+        const auditPct = totCalls ? Math.round((auditCalls / totCalls) * 100) : 0;
+        const winLabel = usage.days === 1 ? 'last 24h' : `last ${usage.days} days`;
         const stats = `
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                ${stat(`Calls (last ${usage.days} days)`, totCalls.toLocaleString())}
-                ${stat('Tokens in', fmtTokens(totIn))}
-                ${stat('Tokens out', fmtTokens(totOut))}
-                ${stat('Conscience share', govPct + '%', 'text-indigo-600 dark:text-indigo-400')}
+                ${stat(`API calls (${winLabel})`, totCalls.toLocaleString())}
+                ${stat('Input tokens', fmtTokens(totIn))}
+                ${stat('Output tokens', fmtTokens(totOut))}
+                ${stat('Policy audit share', auditPct + '%', 'text-indigo-600 dark:text-indigo-400')}
             </div>`;
         const rows = usage.by_route.map(r => `
             <tr class="border-t border-gray-100 dark:border-neutral-800">
@@ -553,16 +555,16 @@ async function loadFaculty() {
             <table class="w-full text-sm text-left">
                 <thead>
                     <tr class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                        <th class="pb-2 pr-3">Faculty route</th>
+                        <th class="pb-2 pr-3">Pipeline stage</th>
                         <th class="pb-2 pr-3">Calls</th>
-                        <th class="pb-2 pr-3">Tokens in</th>
-                        <th class="pb-2">Tokens out</th>
+                        <th class="pb-2 pr-3">Input tokens</th>
+                        <th class="pb-2">Output tokens</th>
                     </tr>
                 </thead>
                 <tbody>${rows}</tbody>
-            </table>` : '<p class="text-sm text-gray-500 dark:text-gray-400">No LLM traffic recorded in this window.</p>';
-        setSection('obs-faculty', cardTitle('Faculty load', stats + table));
+            </table>` : '<p class="text-sm text-gray-500 dark:text-gray-400">No model traffic recorded in this window.</p>';
+        setSection('obs-faculty', cardTitle('Inference & Policy Load', stats + table));
     } catch (e) {
-        setSection('obs-faculty', cardTitle('Faculty load', sectionError('faculty load', e)));
+        setSection('obs-faculty', cardTitle('Inference & Policy Load', sectionError('inference load', e)));
     }
 }
