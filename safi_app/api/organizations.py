@@ -324,8 +324,10 @@ def get_org_observability(org_id):
 
             cur.execute(
                 "SELECT g.id, g.user_id, g.profile_key, g.will_decision, g.will_stage, "
-                "g.spirit_score, g.drift, g.record_enc, g.created_at, u.email, u.username "
+                "g.spirit_score, g.drift, g.record_enc, g.created_at, h.timestamp AS start_ts, "
+                "u.email, u.username "
                 "FROM governance_records g "
+                "LEFT JOIN chat_history h ON h.id = g.message_pk "
                 "LEFT JOIN users u ON u.id = g.user_id "
                 "WHERE g.org_id = %s AND g.created_at >= (UTC_TIMESTAMP() - INTERVAL %s DAY) "
                 "ORDER BY g.created_at DESC LIMIT 1000",
@@ -334,41 +336,36 @@ def get_org_observability(org_id):
             gov_rows = cur.fetchall() or []
 
             cur.execute(
-                "SELECT c.id AS conv_id, c.source, h.role, h.profile_name, h.timestamp "
+                "SELECT DISTINCT c.id AS conv_id, c.source "
                 "FROM chat_history h "
                 "JOIN conversations c ON c.id = h.conversation_id "
                 "JOIN users u ON u.id = c.user_id "
                 "WHERE u.org_id = %s AND h.timestamp >= (UTC_TIMESTAMP() - INTERVAL %s DAY) "
-                "ORDER BY c.id, h.timestamp ASC, h.id ASC LIMIT 5000",
+                "LIMIT 5000",
                 (org_id, days),
             )
-            hist_rows = cur.fetchall() or []
+            conv_rows = cur.fetchall() or []
         finally:
             conn.close()
 
         run_durations = []
         agent_durations = {}
         conv_sources = {}
-        last_user_ts = {}
-        for row in hist_rows:
+        for row in conv_rows:
             cid = row.get("conv_id")
             src = (row.get("source") or "web").lower()
             if cid:
                 conv_sources[cid] = "cli" if src == "cli" else "web"
-            role = (row.get("role") or "").lower()
-            ts = row.get("timestamp")
-            if not ts:
-                continue
-            if role == "user":
-                last_user_ts[cid] = ts
-            elif role in ("ai", "assistant"):
-                prev = last_user_ts.pop(cid, None)
-                if prev is not None:
-                    delta = (ts - prev).total_seconds()
-                    if 0.1 <= delta <= 600.0:
-                        run_durations.append(delta)
-                        ag = row.get("profile_name") or "default"
-                        agent_durations.setdefault(ag, []).append(delta)
+
+        for row in gov_rows:
+            start_ts = row.get("start_ts")
+            end_ts = row.get("created_at")
+            if start_ts and end_ts:
+                delta = (end_ts - start_ts).total_seconds()
+                if 0.1 <= delta <= 600.0:
+                    run_durations.append(delta)
+                    ag = row.get("profile_key") or "default"
+                    agent_durations.setdefault(ag, []).append(delta)
 
         def _pct(vals, p):
             if not vals:
