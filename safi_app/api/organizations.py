@@ -382,6 +382,7 @@ def get_org_observability(org_id):
         }
         tool_counts = {}
         tool_durations = []
+        recent_blocked = []
         by_agent = {}
         by_user = {}
         active_users = set()
@@ -465,6 +466,33 @@ def get_org_observability(org_id):
                     te["total"] += 1
                     if not is_ok:
                         te["blocked"] += 1
+                        if len(recent_blocked) < 15:
+                            target_preview = ""
+                            if isinstance(tparams, dict):
+                                for k in ("command", "path", "filePath", "file_path", "target", "url", "query"):
+                                    if tparams.get(k):
+                                        target_preview = str(tparams.get(k))
+                                        break
+                            target_preview = re.sub(
+                                r"(?i)(password|passwd|token|secret|api[_-]?key)\s*[:=]\s*\S+",
+                                r"\1=[REDACTED]",
+                                target_preview,
+                            )
+                            if len(target_preview) > 120:
+                                target_preview = target_preview[:117] + "..."
+                            reason_txt = str(tc.get("reason") or (rec.get("willReason") if isinstance(rec, dict) else "") or "Blocked by runtime policy")
+                            if len(reason_txt) > 160:
+                                reason_txt = reason_txt[:157] + "..."
+                            ts_val = row.get("created_at")
+                            recent_blocked.append({
+                                "timestamp": utc_isoformat(ts_val) if ts_val else None,
+                                "user": user_label,
+                                "agent": agent,
+                                "tool": tname,
+                                "risk_class": rc,
+                                "target": target_preview,
+                                "reason": reason_txt,
+                            })
 
                     ag_entry["tools"] += 1
                     u_entry["tools"] += 1
@@ -520,6 +548,7 @@ def get_org_observability(org_id):
             },
             "risk_classes": risk_classes,
             "top_tools": top_tools,
+            "recent_blocked": recent_blocked,
             "productivity": {
                 "total_runs": total_runs,
                 "approved_runs": approved_runs,

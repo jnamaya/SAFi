@@ -139,6 +139,7 @@ export async function renderSettingsObservabilityTab() {
             <div class="settings-card" id="obs-risk">${spinner()}</div>
             <div class="settings-card" id="obs-productivity">${spinner()}</div>
         </div>
+        <div class="settings-card mb-4" id="obs-blocked">${spinner()}</div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div class="settings-card" id="obs-integrity">${spinner()}</div>
             <div class="settings-card" id="obs-model">${spinner()}</div>
@@ -311,7 +312,7 @@ async function loadTelemetryAndProductivity() {
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300">
                             <span class="font-mono">${esc(t.tool)}</span>
                             <span class="text-gray-400">${t.total}</span>
-                            ${t.blocked > 0 ? `<span class="text-red-500">(${t.blocked} blk)</span>` : ''}
+                            ${t.blocked > 0 ? `<span class="text-red-500">(${t.blocked} blocked)</span>` : ''}
                         </span>
                     `).join('')}
                 </div>
@@ -369,10 +370,43 @@ async function loadTelemetryAndProductivity() {
 
         const formulaNote = `<p class="text-[11px] text-gray-400 dark:text-gray-500 mt-3">Time saved estimate: 2 min per approved tool action + 3 min per approved run.</p>`;
         setSection('obs-productivity', cardTitle('Productivity Hub', agentTable + userTable + formulaNote));
+
+        const recentBlocked = data.recent_blocked || [];
+        const pillMap = Object.fromEntries(riskMeta.map(m => [m.key, m.pillStyle]));
+        const blockedBody = recentBlocked.length
+            ? `<div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                    <thead>
+                        <tr class="text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-neutral-800">
+                            <th class="pb-2 pr-3 font-medium">Time</th>
+                            <th class="pb-2 pr-3 font-medium">User</th>
+                            <th class="pb-2 pr-3 font-medium">Agent</th>
+                            <th class="pb-2 pr-3 font-medium">Risk</th>
+                            <th class="pb-2 pr-3 font-medium">Tool &amp; Target</th>
+                            <th class="pb-2 font-medium">Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
+                        ${recentBlocked.map(b => `
+                            <tr>
+                                <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono">${fmtDate(b.timestamp)}</td>
+                                <td class="py-2 pr-3 whitespace-nowrap text-gray-700 dark:text-gray-300">${esc(b.user)}</td>
+                                <td class="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">${esc(b.agent)}</td>
+                                <td class="py-2 pr-3 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold" style="${pillMap[b.risk_class] || pillMap.R4}">${esc(b.risk_class || 'R4')}</span></td>
+                                <td class="py-2 pr-3 font-mono text-gray-800 dark:text-gray-200 max-w-xs truncate" title="${esc(b.target || '')}"><strong>${esc(b.tool)}</strong>${b.target ? ` <span class="text-gray-500 dark:text-gray-400">${esc(b.target)}</span>` : ''}</td>
+                                <td class="py-2 text-red-500 dark:text-red-400">${esc(b.reason)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+               </div>`
+            : `<p class="text-sm text-gray-500 dark:text-gray-400">No blocked tool actions in this window.</p>`;
+        setSection('obs-blocked', cardTitle(`Recent Blocked Actions (${recentBlocked.length})`, blockedBody));
     } catch (e) {
         if (kpiEl) kpiEl.innerHTML = `<div class="settings-card col-span-full">${sectionError('observability telemetry', e)}</div>`;
         setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', sectionError('risk breakdown', e)));
         setSection('obs-productivity', cardTitle('Productivity Hub', sectionError('productivity metrics', e)));
+        setSection('obs-blocked', cardTitle('Recent Blocked Actions', sectionError('blocked actions', e)));
     }
 }
 
