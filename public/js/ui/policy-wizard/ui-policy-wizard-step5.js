@@ -87,13 +87,38 @@ export function renderWillStep(container, policyData) {
         policyData.forbidden_shell_patterns = [];
     }
 
+    if (!policyData.max_tool_risk_class) {
+        policyData.max_tool_risk_class = 'R2';
+    }
     const sr = policyData.structural_requirements;
+    const curRisk = String(policyData.max_tool_risk_class || 'R2').toUpperCase();
 
     container.innerHTML = `
         <div class="space-y-8">
             <div>
                 <h2 class="text-2xl font-bold text-gray-900 dark:text-white mb-1">Tools &amp; Controls</h2>
-                <p class="text-gray-500 text-sm">Choose which tools agents under this policy may use, plus hard requirements checked on every response. If a response breaks a guardrail, the agent automatically tries once to fix it; if it still fails, the response is replaced with a safe, on-policy reply.</p>
+                <p class="text-gray-500 text-sm">Set the default-deny risk ceiling, choose which tools agents under this policy may use, and add custom R4 restrictions.</p>
+            </div>
+
+            <div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 rounded-xl p-5">
+                <div class="mb-3">
+                    <h3 class="font-bold text-gray-900 dark:text-white">Runtime Risk Ceiling (R1-R4)</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Everything above the selected ceiling is <strong>blocked by default</strong>. <strong>R4 Critical / Forbidden</strong> (secrets like <code>/etc/shadow</code>, private SSH keys, <code>mkfs</code>, <code>dd if=</code>, <code>chmod 777</code>, <code>curl | bash</code>, mass deletion on <code>/</code>) is always hard-blocked.</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="pw-risk-ceiling-group">
+                    <button type="button" data-risk="R1" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R1' ? 'background:rgba(34,197,94,0.16);border:2px solid #22c55e' : 'border:1px solid rgba(128,128,128,0.3)'}">
+                        <div class="text-xs font-bold" style="color:#16a34a">R1 · Read-Only</div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Inspections, reads, diagnostics only. All writes and changes blocked.</div>
+                    </button>
+                    <button type="button" data-risk="R2" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R2' ? 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6' : 'border:1px solid rgba(128,128,128,0.3)'}">
+                        <div class="text-xs font-bold" style="color:#3b82f6">R2 · Reversible Changes</div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Workspace edits, builds, non-privileged fixes. Privileged/sudo ops blocked.</div>
+                    </button>
+                    <button type="button" data-risk="R3" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R3' ? 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b' : 'border:1px solid rgba(128,128,128,0.3)'}">
+                        <div class="text-xs font-bold" style="color:#d97706">R3 · Privileged Ops</div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Sysadmin / infra operations, sudo, service restarts, cloud admin.</div>
+                    </button>
+                </div>
             </div>
 
             <!-- AUTHORIZED TOOLS -->
@@ -368,6 +393,28 @@ export function renderWillStep(container, policyData) {
     };
     document.getElementById('pw-add-blacklist-btn').addEventListener('click', addBlacklist);
     document.getElementById('pw-blacklist-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') addBlacklist(); });
+
+    const riskActiveStyles = {
+        R1: 'background:rgba(34,197,94,0.16);border:2px solid #22c55e',
+        R2: 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6',
+        R3: 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b',
+    };
+    const riskGroup = document.getElementById('pw-risk-ceiling-group');
+    if (riskGroup) {
+        riskGroup.querySelectorAll('.pw-risk-opt').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const chosen = btn.dataset.risk || 'R2';
+                policyData.max_tool_risk_class = chosen;
+                policyData.allow_sudo = chosen === 'R3';
+                riskGroup.querySelectorAll('.pw-risk-opt').forEach(b => {
+                    const r = b.dataset.risk;
+                    b.style.cssText = r === chosen
+                        ? riskActiveStyles[r]
+                        : 'border:1px solid rgba(128,128,128,0.3)';
+                });
+            });
+        });
+    }
 
     renderList('pw-forbidden-list', policyData.forbidden_paths, 'purple', (i) => {
         policyData.forbidden_paths.splice(i, 1);

@@ -502,5 +502,57 @@ export function renderProfileDetailsModal(profile, options = {}) {
         container.insertAdjacentHTML('beforeend', createModalSection('Style', profile.style));
     }
     container.insertAdjacentHTML('beforeend', renderValuesSection(profile.values, isPolicy ? 'Standards' : 'Values &amp; Standards'));
+    if (profile.will_rules && typeof profile.will_rules === 'object' && !Array.isArray(profile.will_rules)) {
+        container.insertAdjacentHTML('beforeend', renderRuntimeRiskSection(profile.will_rules));
+    }
 
+}
+
+function renderRuntimeRiskSection(wr) {
+    const esc = (s) => {
+        const d = document.createElement('div');
+        d.textContent = String(s ?? '');
+        return d.innerHTML;
+    };
+    const maxRisk = String(wr.max_tool_risk_class || 'R2').toUpperCase();
+    const order = { R1: 1, R2: 2, R3: 3, R4: 4 };
+    const maxNum = order[maxRisk] || 2;
+    const tiers = [
+        { key: 'R1', name: 'Read-Only', okStyle: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
+        { key: 'R2', name: 'Reversible Change', okStyle: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)' },
+        { key: 'R3', name: 'Privileged Ops', okStyle: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)' },
+        { key: 'R4', name: 'Critical / Forbidden', okStyle: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
+    ];
+    const blockedStyle = 'background:rgba(239,68,68,0.12);color:#ef4444;border:1px solid rgba(239,68,68,0.3)';
+    const tierPills = tiers.map(t => {
+        const allowed = t.key !== 'R4' && order[t.key] <= maxNum;
+        const mark = allowed ? '✓ Allowed' : '✗ Blocked';
+        return `<span class="px-2 py-1 rounded text-xs font-semibold" style="${allowed ? t.okStyle : blockedStyle}">${t.key} ${t.name} · ${mark}</span>`;
+    }).join('');
+
+    const chipList = (label, items, emptyText) => {
+        const arr = Array.isArray(items) ? items.filter(Boolean) : [];
+        return `
+            <div class="mt-3">
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">${label}</div>
+                ${arr.length
+                    ? `<div class="flex flex-wrap gap-1.5">${arr.map(x => `<span class="px-2 py-0.5 rounded text-xs font-mono bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300">${esc(x)}</span>`).join('')}</div>`
+                    : `<p class="text-xs text-gray-400 dark:text-gray-500">${emptyText}</p>`}
+            </div>`;
+    };
+
+    return `
+        <div class="mb-6">
+            <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Runtime Risk Controls (R1-R4)</h4>
+            <div class="bg-gray-50 dark:bg-neutral-800/50 border border-gray-200 dark:border-neutral-700 rounded-lg p-4">
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">Risk Ceiling (default-deny above ${esc(maxRisk)})</div>
+                <div class="flex flex-wrap gap-2">${tierPills}</div>
+                ${chipList('Authorized Tools', wr.allowed_tools, 'No tools explicitly authorized.')}
+                ${chipList('R4 Forbidden Paths', wr.forbidden_paths, 'Built-in baseline active (/etc/shadow, private SSH keys).')}
+                ${chipList('R4 Forbidden Shell Patterns', wr.forbidden_shell_patterns, 'Built-in baseline active (mkfs, dd if=, chmod 777, curl | bash, mass deletion).')}
+                ${chipList('R4 Protected Root Dirs', wr.protected_root_dirs, 'Built-in baseline active (/, /etc, /var, /usr, /boot, /root).')}
+                ${Array.isArray(wr.forbidden_executables) && wr.forbidden_executables.length ? chipList('R4 Forbidden Executables', wr.forbidden_executables, '') : ''}
+            </div>
+        </div>
+    `;
 }

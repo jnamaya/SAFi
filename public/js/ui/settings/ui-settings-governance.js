@@ -72,6 +72,17 @@ export async function renderSettingsGovernanceTab() {
         const demoPolicies = [];
         const myPolicies = allPolicies;
 
+        const riskBadgeHtml = (wr) => {
+            const rc = (wr && !Array.isArray(wr) && wr.max_tool_risk_class ? String(wr.max_tool_risk_class) : 'R2').toUpperCase();
+            const styles = {
+                R1: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)',
+                R2: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)',
+                R3: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)',
+            };
+            const st = styles[rc] || styles.R2;
+            return `<span class="px-2 py-1 text-xs rounded-full font-semibold" style="${st}">Max Risk: ${rc} · R4 Blocked</span>`;
+        };
+
         const renderPolicyCard = (p, isReadOnly) => {
             const readOnlyCard = Boolean(isReadOnly || (p.is_demo && (!p.org_id || p.org_id !== user.org_id)));
             return `
@@ -82,13 +93,14 @@ export async function renderSettingsGovernanceTab() {
                             <h4 class="font-bold text-lg text-gray-900 dark:text-white break-words min-w-0">${p.name}</h4>
                          </div>
                          <p class="text-xs text-gray-500 font-mono mt-1 mb-3 break-all">ID: ${p.id}</p>
-                         <div class="flex gap-2">
+                         <div class="flex flex-wrap gap-2">
                              <span class="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 text-xs rounded-full font-medium">
                                 ${(p.values_weights || []).length} Values
                              </span>
                              <span class="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 text-xs rounded-full font-medium">
                                 ${constraintCount(p.will_rules)} Constraints
                              </span>
+                             ${riskBadgeHtml(p.will_rules)}
                          </div>
                      </div>
                      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end sm:shrink-0">

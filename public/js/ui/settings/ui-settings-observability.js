@@ -283,7 +283,7 @@ async function loadTelemetryAndProductivity() {
             { key: 'R1', label: 'R1 Read-Only', barStyle: 'background:#22c55e', pillStyle: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)' },
             { key: 'R2', label: 'R2 Reversible Change', barStyle: 'background:#3b82f6', pillStyle: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)' },
             { key: 'R3', label: 'R3 Privileged / High-Impact', barStyle: 'background:#f59e0b', pillStyle: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)' },
-            { key: 'R4', label: 'R4 Destructive / Blocked', barStyle: 'background:#ef4444', pillStyle: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
+            { key: 'R4', label: 'R4 Critical / Forbidden', barStyle: 'background:#ef4444', pillStyle: 'background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)' },
         ];
         const totalRisk = Math.max(1, riskMeta.reduce((acc, m) => acc + ((rc[m.key] && rc[m.key].total) || 0), 0));
         const hasAnyRisk = riskMeta.some(m => ((rc[m.key] && rc[m.key].total) || 0) > 0);

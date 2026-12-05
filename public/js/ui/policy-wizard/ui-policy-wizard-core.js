@@ -144,6 +144,9 @@ function hydratePolicy(existingPolicy) {
     let forbiddenPaths = [];
     let forbiddenExecutables = [];
     let forbiddenShellPatterns = [];
+    let protectedRootDirs = [];
+    let maxToolRiskClass = 'R2';
+    let allowSudo = false;
     let allowedKnowledge;
 
     if (Array.isArray(wr)) {
@@ -156,6 +159,9 @@ function hydratePolicy(existingPolicy) {
         forbiddenPaths = wr.forbidden_paths || [];
         forbiddenExecutables = wr.forbidden_executables || [];
         forbiddenShellPatterns = wr.forbidden_shell_patterns || [];
+        protectedRootDirs = wr.protected_root_dirs || [];
+        maxToolRiskClass = String(wr.max_tool_risk_class || 'R2').toUpperCase();
+        allowSudo = Boolean(wr.allow_sudo);
         if (Array.isArray(wr.allowed_knowledge_bases)) {
             allowedKnowledge = wr.allowed_knowledge_bases;
         }
@@ -176,9 +182,12 @@ function hydratePolicy(existingPolicy) {
         values:                 (existingPolicy.values_weights || []).map(normalizeStandard),
         structural_requirements: structural,
         allowed_tools:          allowed,
+        max_tool_risk_class:    maxToolRiskClass,
+        allow_sudo:             allowSudo,
         forbidden_paths:        forbiddenPaths,
         forbidden_executables:  forbiddenExecutables,
         forbidden_shell_patterns: forbiddenShellPatterns,
+        protected_root_dirs:    protectedRootDirs,
         will_rules:             legacyList,
 
         alignment_threshold: cfg.alignment_threshold ?? 0.5,
@@ -263,10 +272,15 @@ async function submitPolicy(btn = null) {
             },
             early_prompt_blacklist: policyData.early_prompt_blacklist || [],
             allowed_tools:          policyData.allowed_tools || [],
+            max_tool_risk_class:    policyData.max_tool_risk_class || 'R2',
+            allow_sudo:             policyData.max_tool_risk_class === 'R3' ? true : Boolean(policyData.allow_sudo),
             rules:                  policyData.will_rules || [],
             forbidden_paths:        policyData.forbidden_paths || [],
             forbidden_executables: policyData.forbidden_executables || [],
             forbidden_shell_patterns: policyData.forbidden_shell_patterns || [],
+            ...(Array.isArray(policyData.protected_root_dirs) && policyData.protected_root_dirs.length
+                ? { protected_root_dirs: policyData.protected_root_dirs }
+                : {}),
             ...(Array.isArray(policyData.allowed_knowledge_bases)
                 ? { allowed_knowledge_bases: policyData.allowed_knowledge_bases }
                 : {}),
