@@ -434,7 +434,7 @@ def get_org_observability(org_id):
             enc = row.get("record_enc")
             if enc:
                 try:
-                    rec = json.loads(crypto.decrypt_text(enc))
+                    rec = json.loads(crypto.decrypt_value(enc))
                 except Exception:
                     try:
                         rec = json.loads(enc)
