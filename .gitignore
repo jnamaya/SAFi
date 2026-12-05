@@ -86,6 +86,7 @@ driver.py
 load.py
 purge_profile.py
 scripts/bench_loop.py
+data/safi_lora_v1/
 
 # Database backups / dumps
 *.sql

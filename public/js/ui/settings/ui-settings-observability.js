@@ -1,13 +1,5 @@
 import * as api from '../../core/api.js';
 
-// Observability & Real-Time Monitoring tab.
-// Objects monitored:
-//  - Installation integrity (last TCB / supply-chain verdict)
-//  - Local inference server status
-//  - Live governance activity (latest audit-ledger events: decisions, violations, flagged turns)
-//  - Monitoring alerts (alignment degradation, consistency drop, review backlog)
-//  - Faculty load (Intellect / Conscience / Will traffic and token consumption)
-
 const REFRESH_MS = 30000;
 const RECENT_WINDOW = 100;
 const RECENT_ROWS = 8;
@@ -55,7 +47,6 @@ function decisionBadge(decision) {
 }
 
 function isFlagged(ev) {
-    // Same thresholds as the Audit Hub: Alignment < 6 or Consistency drift > 0.4.
     return (ev.spirit_score != null && ev.spirit_score < 6) ||
         (ev.drift != null && ev.drift > 0.4);
 }

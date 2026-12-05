@@ -16,8 +16,6 @@ function constraintCount(wr) {
     return 0;
 }
 
-// Export a policy as a downloadable JSON file (same structure the API returns,
-// so it can be re-imported via the wizard or inspected alongside the CLI).
 function exportPolicyJson(policy) {
     if (!policy) return;
     const payload = {
