@@ -422,17 +422,23 @@ async function loadTelemetryAndProductivity() {
                    </div>`
                 : `<p class="text-sm text-gray-500 dark:text-gray-400">No matching events found in the latest records.</p>`;
 
+            const isDark = document.documentElement.classList.contains('dark');
+            const bgSurface = isDark ? '#171717' : '#ffffff';
+            const bgHeader = isDark ? '#1f1f1f' : '#f9fafb';
+            const borderCol = isDark ? '#2e2e2e' : '#e5e7eb';
+            const textMain = isDark ? '#f5f5f5' : '#111827';
+            const textMuted = isDark ? '#a3a3a3' : '#6b7280';
+
             const modal = document.createElement('div');
             modal.id = 'obs-blocks-modal';
-            modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4';
-            modal.style.background = 'rgba(0,0,0,0.65)';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,0.68);backdrop-filter:blur(3px);';
             modal.innerHTML = `
-                <div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl shadow-2xl w-full max-w-5xl max-h-[80vh] flex flex-col overflow-hidden">
-                    <div class="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-neutral-800">
-                        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">${esc(title)}</h3>
-                        <button type="button" id="obs-blocks-modal-close" class="text-xs px-2.5 py-1 rounded-md border border-gray-200 dark:border-neutral-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800">Close</button>
+                <div style="background:${bgSurface};color:${textMain};border:1px solid ${borderCol};border-radius:12px;width:100%;max-width:980px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.45);">
+                    <div style="background:${bgHeader};border-bottom:1px solid ${borderCol};padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
+                        <h3 style="margin:0;font-size:14px;font-weight:600;color:${textMain};">${esc(title)}</h3>
+                        <button type="button" id="obs-blocks-modal-close" style="font-size:12px;padding:5px 12px;border-radius:6px;border:1px solid ${borderCol};background:${bgSurface};color:${textMuted};cursor:pointer;">Close</button>
                     </div>
-                    <div class="p-5 overflow-y-auto">${tableHtml}</div>
+                    <div style="padding:18px 20px;overflow-y:auto;overflow-x:auto;flex:1;min-height:0;">${tableHtml}</div>
                 </div>
             `;
             const close = () => {
