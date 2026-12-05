@@ -275,10 +275,10 @@ async function loadTelemetryAndProductivity() {
         }
 
         const riskMeta = [
-            { key: 'R1', label: 'R1 Read-Only', bar: 'bg-green-500', pill: 'text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-950/50' },
-            { key: 'R2', label: 'R2 Reversible Change', bar: 'bg-cyan-500', pill: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50' },
-            { key: 'R3', label: 'R3 Privileged / High-Impact', bar: 'bg-amber-500', pill: 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50' },
-            { key: 'R4', label: 'R4 Destructive / Blocked', bar: 'bg-red-500', pill: 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50' },
+            { key: 'R1', label: 'R1 Read-Only', bar: 'bg-green-500', pill: GREEN },
+            { key: 'R2', label: 'R2 Reversible Change', bar: 'bg-blue-500', pill: 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200' },
+            { key: 'R3', label: 'R3 Privileged / High-Impact', bar: 'bg-amber-500', pill: AMBER },
+            { key: 'R4', label: 'R4 Destructive / Blocked', bar: 'bg-red-500', pill: RED },
         ];
         const totalRisk = Math.max(1, riskMeta.reduce((acc, m) => acc + ((rc[m.key] && rc[m.key].total) || 0), 0));
         const hasAnyRisk = riskMeta.some(m => ((rc[m.key] && rc[m.key].total) || 0) > 0);
