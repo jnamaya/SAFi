@@ -87,39 +87,13 @@ export function renderWillStep(container, policyData) {
         policyData.forbidden_shell_patterns = [];
     }
 
-    if (!policyData.max_tool_risk_class) {
-        policyData.max_tool_risk_class = 'R2';
-    }
     const sr = policyData.structural_requirements;
-    const curRisk = String(policyData.max_tool_risk_class || 'R2').toUpperCase();
 
     container.innerHTML = `
         <div class="space-y-8">
             <div>
                 <h2 class="text-2xl font-bold text-gray-900 dark:text-white mb-1">Tools &amp; Controls</h2>
-                <p class="text-gray-500 text-sm">Set the default-deny risk ceiling, choose which tools agents under this policy may use, and add custom R4 restrictions.</p>
-            </div>
-
-            <div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 rounded-xl p-5">
-                <div class="mb-3">
-                    <h3 class="font-bold text-gray-900 dark:text-white">Runtime Risk Ceiling (R1-R4)</h3>
-                    <p class="text-xs text-gray-500 mt-0.5">Controls the maximum risk level an agent's authorized tools are allowed to execute at runtime. Selecting a ceiling does not change which tools are checked below; instead, it caps what those tools are allowed to do. Everything above the ceiling is blocked by default, and <strong>R4 Critical / Forbidden</strong> is always hard-blocked.</p>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="pw-risk-ceiling-group">
-                    <button type="button" data-risk="R1" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R1' ? 'background:rgba(34,197,94,0.16);border:2px solid #22c55e' : 'border:1px solid rgba(128,128,128,0.3)'}">
-                        <div class="text-xs font-bold" style="color:#16a34a">R1 · Read-Only</div>
-                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Inspections, reads, diagnostics only. Writes, edits, and state changes are blocked.</div>
-                    </button>
-                    <button type="button" data-risk="R2" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R2' ? 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6' : 'border:1px solid rgba(128,128,128,0.3)'}">
-                        <div class="text-xs font-bold" style="color:#3b82f6">R2 · Reversible Changes</div>
-                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Workspace edits, builds, non-privileged fixes. Privileged/sudo ops (R3) are blocked.</div>
-                    </button>
-                    <button type="button" data-risk="R3" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R3' ? 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b' : 'border:1px solid rgba(128,128,128,0.3)'}">
-                        <div class="text-xs font-bold" style="color:#d97706">R3 · Privileged Ops</div>
-                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Sysadmin / infra operations, sudo, service restarts, cloud admin.</div>
-                    </button>
-                </div>
-                <div id="pw-risk-effect" class="mt-3 text-xs rounded-lg px-3 py-2 text-gray-600 dark:text-gray-300" style="background:rgba(128,128,128,0.08)"></div>
+                <p class="text-gray-500 text-sm">Choose which tools agents under this policy may use, plus hard requirements checked on every response.</p>
             </div>
 
             <!-- AUTHORIZED TOOLS -->
@@ -400,39 +374,6 @@ export function renderWillStep(container, policyData) {
     };
     document.getElementById('pw-add-blacklist-btn').addEventListener('click', addBlacklist);
     document.getElementById('pw-blacklist-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') addBlacklist(); });
-
-    const riskActiveStyles = {
-        R1: 'background:rgba(34,197,94,0.16);border:2px solid #22c55e',
-        R2: 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6',
-        R3: 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b',
-    };
-    const riskEffects = {
-        R1: 'Active enforcement: Authorized tools are capped at R1 (read-only). File writes/edits (R2), privileged/sudo ops (R3), and R4 rules are blocked at runtime even if bash/edit are checked below.',
-        R2: 'Active enforcement: Authorized tools may read (R1) and make reversible workspace changes (R2). Privileged/sudo operations (R3) and R4 rules are blocked at runtime.',
-        R3: 'Active enforcement: Authorized tools may run read-only (R1), reversible changes (R2), and privileged ops / sudo (R3). Only R4 Critical / Forbidden rules are blocked.',
-    };
-    const syncRiskEffect = (r) => {
-        const eff = document.getElementById('pw-risk-effect');
-        if (eff) eff.textContent = riskEffects[r] || riskEffects.R2;
-    };
-    syncRiskEffect(curRisk);
-    const riskGroup = document.getElementById('pw-risk-ceiling-group');
-    if (riskGroup) {
-        riskGroup.querySelectorAll('.pw-risk-opt').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const chosen = btn.dataset.risk || 'R2';
-                policyData.max_tool_risk_class = chosen;
-                policyData.allow_sudo = chosen === 'R3';
-                syncRiskEffect(chosen);
-                riskGroup.querySelectorAll('.pw-risk-opt').forEach(b => {
-                    const r = b.dataset.risk;
-                    b.style.cssText = r === chosen
-                        ? riskActiveStyles[r]
-                        : 'border:1px solid rgba(128,128,128,0.3)';
-                });
-            });
-        });
-    }
 
     renderList('pw-forbidden-list', policyData.forbidden_paths, 'purple', (i) => {
         policyData.forbidden_paths.splice(i, 1);
