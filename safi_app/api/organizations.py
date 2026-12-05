@@ -375,10 +375,10 @@ def get_org_observability(org_id):
             return round(s[idx], 2)
 
         risk_classes = {
-            "R1": {"total": 0, "approved": 0, "blocked": 0},
-            "R2": {"total": 0, "approved": 0, "blocked": 0},
-            "R3": {"total": 0, "approved": 0, "blocked": 0},
-            "R4": {"total": 0, "approved": 0, "blocked": 0},
+            "R1": {"total": 0, "approved": 0, "blocked": 0, "loop_stopped": 0},
+            "R2": {"total": 0, "approved": 0, "blocked": 0, "loop_stopped": 0},
+            "R3": {"total": 0, "approved": 0, "blocked": 0, "loop_stopped": 0},
+            "R4": {"total": 0, "approved": 0, "blocked": 0, "loop_stopped": 0},
         }
         tool_counts = {}
         tool_durations = []
@@ -455,17 +455,29 @@ def get_org_observability(org_id):
                             rc = "R1"
                     if rc not in risk_classes:
                         rc = "R1"
-                    risk_classes[rc]["total"] += 1
                     is_ok = tdec in ("approve", "approved", "")
+                    reason_raw = str(tc.get("reason") or (rec.get("willReason") if isinstance(rec, dict) else "") or "")
+                    reason_low = reason_raw.lower()
+                    is_loop_guard = (not is_ok) and any(
+                        tok in reason_low
+                        for tok in ("circuit breaker", "already appears", "duplicate tool", "repeat limit", "without progress")
+                    )
+
+                    risk_classes[rc]["total"] += 1
                     if is_ok:
                         risk_classes[rc]["approved"] += 1
+                    elif is_loop_guard:
+                        risk_classes[rc]["loop_stopped"] += 1
                     else:
                         risk_classes[rc]["blocked"] += 1
 
-                    te = tool_counts.setdefault(tname, {"tool": tname, "total": 0, "blocked": 0})
+                    te = tool_counts.setdefault(tname, {"tool": tname, "total": 0, "blocked": 0, "loop_stopped": 0})
                     te["total"] += 1
                     if not is_ok:
-                        te["blocked"] += 1
+                        if is_loop_guard:
+                            te["loop_stopped"] += 1
+                        else:
+                            te["blocked"] += 1
                         if len(recent_blocked) < 15:
                             target_preview = ""
                             if isinstance(tparams, dict):
@@ -480,7 +492,7 @@ def get_org_observability(org_id):
                             )
                             if len(target_preview) > 120:
                                 target_preview = target_preview[:117] + "..."
-                            reason_txt = str(tc.get("reason") or (rec.get("willReason") if isinstance(rec, dict) else "") or "Blocked by runtime policy")
+                            reason_txt = reason_raw or ("Loop guard stop" if is_loop_guard else "Blocked by runtime policy")
                             if len(reason_txt) > 160:
                                 reason_txt = reason_txt[:157] + "..."
                             ts_val = row.get("created_at")
@@ -490,6 +502,7 @@ def get_org_observability(org_id):
                                 "agent": agent,
                                 "tool": tname,
                                 "risk_class": rc,
+                                "kind": "loop_guard" if is_loop_guard else "policy_block",
                                 "target": target_preview,
                                 "reason": reason_txt,
                             })

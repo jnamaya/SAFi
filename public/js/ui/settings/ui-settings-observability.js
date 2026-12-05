@@ -294,7 +294,8 @@ async function loadTelemetryAndProductivity() {
                             <span class="px-2 py-0.5 rounded font-semibold" style="${m.pillStyle}">${m.label}</span>
                             <span class="text-gray-600 dark:text-gray-300">
                                 <strong>${stat.total}</strong> (${pct}%)
-                                ${stat.blocked > 0 ? `<span class="text-red-500 ml-1">· ${stat.blocked} blocked</span>` : ''}
+                                ${stat.blocked > 0 ? `<span class="text-red-500 ml-1">· ${stat.blocked} policy blocked</span>` : ''}
+                                ${stat.loop_stopped > 0 ? `<span class="text-amber-500 ml-1">· ${stat.loop_stopped} loop guard</span>` : ''}
                             </span>
                         </div>
                         <div class="w-full h-2 rounded-full bg-gray-100 dark:bg-neutral-800 overflow-hidden">
@@ -312,7 +313,8 @@ async function loadTelemetryAndProductivity() {
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300">
                             <span class="font-mono">${esc(t.tool)}</span>
                             <span class="text-gray-400">${t.total}</span>
-                            ${t.blocked > 0 ? `<span class="text-red-500">(${t.blocked} blocked)</span>` : ''}
+                            ${t.blocked > 0 ? `<span class="text-red-500">(${t.blocked} policy)</span>` : ''}
+                            ${t.loop_stopped > 0 ? `<span class="text-amber-500">(${t.loop_stopped} loop)</span>` : ''}
                         </span>
                     `).join('')}
                 </div>
@@ -373,6 +375,9 @@ async function loadTelemetryAndProductivity() {
 
         const recentBlocked = data.recent_blocked || [];
         const pillMap = Object.fromEntries(riskMeta.map(m => [m.key, m.pillStyle]));
+        const kindBadge = k => k === 'loop_guard'
+            ? `<span class="px-1.5 py-0.5 rounded font-semibold" style="background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)">Loop Guard</span>`
+            : `<span class="px-1.5 py-0.5 rounded font-semibold" style="background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)">Policy Block</span>`;
         const blockedBody = recentBlocked.length
             ? `<div class="overflow-x-auto">
                 <table class="w-full text-xs text-left">
@@ -381,6 +386,7 @@ async function loadTelemetryAndProductivity() {
                             <th class="pb-2 pr-3 font-medium">Time</th>
                             <th class="pb-2 pr-3 font-medium">User</th>
                             <th class="pb-2 pr-3 font-medium">Agent</th>
+                            <th class="pb-2 pr-3 font-medium">Type</th>
                             <th class="pb-2 pr-3 font-medium">Risk</th>
                             <th class="pb-2 pr-3 font-medium">Tool &amp; Target</th>
                             <th class="pb-2 font-medium">Reason</th>
@@ -392,16 +398,17 @@ async function loadTelemetryAndProductivity() {
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono">${fmtDate(b.timestamp)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-700 dark:text-gray-300">${esc(b.user)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">${esc(b.agent)}</td>
+                                <td class="py-2 pr-3 whitespace-nowrap">${kindBadge(b.kind)}</td>
                                 <td class="py-2 pr-3 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold" style="${pillMap[b.risk_class] || pillMap.R4}">${esc(b.risk_class || 'R4')}</span></td>
                                 <td class="py-2 pr-3 font-mono text-gray-800 dark:text-gray-200 max-w-xs truncate" title="${esc(b.target || '')}"><strong>${esc(b.tool)}</strong>${b.target ? ` <span class="text-gray-500 dark:text-gray-400">${esc(b.target)}</span>` : ''}</td>
-                                <td class="py-2 text-red-500 dark:text-red-400">${esc(b.reason)}</td>
+                                <td class="py-2 ${b.kind === 'loop_guard' ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">${esc(b.reason)}</td>
                             </tr>
                         `).join('')}
                     </tbody>
                 </table>
                </div>`
-            : `<p class="text-sm text-gray-500 dark:text-gray-400">No blocked tool actions in this window.</p>`;
-        setSection('obs-blocked', cardTitle(`Recent Blocked Actions (${recentBlocked.length})`, blockedBody));
+            : `<p class="text-sm text-gray-500 dark:text-gray-400">No policy blocks or loop-guard stops in this window.</p>`;
+        setSection('obs-blocked', cardTitle(`Recent Refusals & Loop-Guard Stops (${recentBlocked.length})`, blockedBody));
     } catch (e) {
         if (kpiEl) kpiEl.innerHTML = `<div class="settings-card col-span-full">${sectionError('observability telemetry', e)}</div>`;
         setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', sectionError('risk breakdown', e)));
