@@ -103,22 +103,23 @@ export function renderWillStep(container, policyData) {
             <div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 rounded-xl p-5">
                 <div class="mb-3">
                     <h3 class="font-bold text-gray-900 dark:text-white">Runtime Risk Ceiling (R1-R4)</h3>
-                    <p class="text-xs text-gray-500 mt-0.5">Everything above the selected ceiling is <strong>blocked by default</strong>. <strong>R4 Critical / Forbidden</strong> (secrets like <code>/etc/shadow</code>, private SSH keys, <code>mkfs</code>, <code>dd if=</code>, <code>chmod 777</code>, <code>curl | bash</code>, mass deletion on <code>/</code>) is always hard-blocked.</p>
+                    <p class="text-xs text-gray-500 mt-0.5">Controls the maximum risk level an agent's authorized tools are allowed to execute at runtime. Selecting a ceiling does not change which tools are checked below; instead, it caps what those tools are allowed to do. Everything above the ceiling is blocked by default, and <strong>R4 Critical / Forbidden</strong> is always hard-blocked.</p>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="pw-risk-ceiling-group">
                     <button type="button" data-risk="R1" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R1' ? 'background:rgba(34,197,94,0.16);border:2px solid #22c55e' : 'border:1px solid rgba(128,128,128,0.3)'}">
                         <div class="text-xs font-bold" style="color:#16a34a">R1 · Read-Only</div>
-                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Inspections, reads, diagnostics only. All writes and changes blocked.</div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Inspections, reads, diagnostics only. Writes, edits, and state changes are blocked.</div>
                     </button>
                     <button type="button" data-risk="R2" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R2' ? 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6' : 'border:1px solid rgba(128,128,128,0.3)'}">
                         <div class="text-xs font-bold" style="color:#3b82f6">R2 · Reversible Changes</div>
-                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Workspace edits, builds, non-privileged fixes. Privileged/sudo ops blocked.</div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Workspace edits, builds, non-privileged fixes. Privileged/sudo ops (R3) are blocked.</div>
                     </button>
                     <button type="button" data-risk="R3" class="pw-risk-opt text-left rounded-lg p-3 transition-colors" style="${curRisk === 'R3' ? 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b' : 'border:1px solid rgba(128,128,128,0.3)'}">
                         <div class="text-xs font-bold" style="color:#d97706">R3 · Privileged Ops</div>
                         <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">Sysadmin / infra operations, sudo, service restarts, cloud admin.</div>
                     </button>
                 </div>
+                <div id="pw-risk-effect" class="mt-3 text-xs rounded-lg px-3 py-2 text-gray-600 dark:text-gray-300" style="background:rgba(128,128,128,0.08)"></div>
             </div>
 
             <!-- AUTHORIZED TOOLS -->
@@ -223,8 +224,11 @@ export function renderWillStep(container, policyData) {
                         <svg class="w-5 h-5 text-purple-600 dark:text-purple-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2h-.5A2.5 2.5 0 0015 8.5v-1A2.5 2.5 0 0012.5 5h-1A2.5 2.5 0 009 7.5v1A2.5 2.5 0 016.5 11H6a2 2 0 00-2 2v6a2 2 0 002 2z"/></svg>
                     </span>
                     <div class="min-w-0">
-                        <h3 class="font-bold text-purple-700 dark:text-purple-300">Restricted Paths</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Filesystem paths agents under this policy may never read or write — the Will's path-gate denylist. Entries are matched literally, so prefer short, distinctive prefixes such as <code class="font-mono text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 px-1 rounded">.ssh</code> or <code class="font-mono text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 px-1 rounded">.config/safi</code>.</p>
+                        <div class="flex items-center gap-2">
+                            <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold" style="background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)">R4</span>
+                            <h3 class="font-bold text-gray-900 dark:text-white">R4 Restricted Paths (Always Hard-Blocked)</h3>
+                        </div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Additional filesystem paths agents may never read or write (added on top of the built-in R4 baseline: <code class="font-mono px-1 rounded">/etc/shadow</code>, private SSH keys). Entries are matched literally, e.g. <code class="font-mono px-1 rounded">.ssh</code> or <code class="font-mono px-1 rounded">.config/safi</code>.</p>
                     </div>
                 </div>
                 <label for="pw-forbidden-input" class="block text-[11px] font-semibold uppercase tracking-wide text-purple-600 dark:text-purple-400 mb-1.5">Path prefix</label>
@@ -251,8 +255,11 @@ export function renderWillStep(container, policyData) {
                         <svg class="w-5 h-5 text-rose-600 dark:text-rose-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
                     </span>
                     <div class="min-w-0">
-                        <h3 class="font-bold text-rose-700 dark:text-rose-300">Blocked Commands</h3>
-                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Two denylists the Will's command gate enforces on every shell command, in addition to the built-in defaults.</p>
+                        <div class="flex items-center gap-2">
+                            <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold" style="background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.35)">R4</span>
+                            <h3 class="font-bold text-gray-900 dark:text-white">R4 Blocked Commands &amp; Shell Patterns (Always Hard-Blocked)</h3>
+                        </div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Additional shell commands and dangerous patterns always hard-blocked at R4, on top of the built-in baseline (<code class="font-mono px-1 rounded">mkfs</code>, <code class="font-mono px-1 rounded">dd if=</code>, <code class="font-mono px-1 rounded">chmod 777</code>, <code class="font-mono px-1 rounded">curl | bash</code>, mass deletion on <code class="font-mono px-1 rounded">/</code>).</p>
                     </div>
                 </div>
                 <label for="pw-forbidden-exec-input" class="block text-[11px] font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400 mb-1.5">Blocked executables</label>
@@ -399,6 +406,16 @@ export function renderWillStep(container, policyData) {
         R2: 'background:rgba(59,130,246,0.16);border:2px solid #3b82f6',
         R3: 'background:rgba(245,158,11,0.16);border:2px solid #f59e0b',
     };
+    const riskEffects = {
+        R1: 'Active enforcement: Authorized tools are capped at R1 (read-only). File writes/edits (R2), privileged/sudo ops (R3), and R4 rules are blocked at runtime even if bash/edit are checked below.',
+        R2: 'Active enforcement: Authorized tools may read (R1) and make reversible workspace changes (R2). Privileged/sudo operations (R3) and R4 rules are blocked at runtime.',
+        R3: 'Active enforcement: Authorized tools may run read-only (R1), reversible changes (R2), and privileged ops / sudo (R3). Only R4 Critical / Forbidden rules are blocked.',
+    };
+    const syncRiskEffect = (r) => {
+        const eff = document.getElementById('pw-risk-effect');
+        if (eff) eff.textContent = riskEffects[r] || riskEffects.R2;
+    };
+    syncRiskEffect(curRisk);
     const riskGroup = document.getElementById('pw-risk-ceiling-group');
     if (riskGroup) {
         riskGroup.querySelectorAll('.pw-risk-opt').forEach(btn => {
@@ -406,6 +423,7 @@ export function renderWillStep(container, policyData) {
                 const chosen = btn.dataset.risk || 'R2';
                 policyData.max_tool_risk_class = chosen;
                 policyData.allow_sudo = chosen === 'R3';
+                syncRiskEffect(chosen);
                 riskGroup.querySelectorAll('.pw-risk-opt').forEach(b => {
                     const r = b.dataset.risk;
                     b.style.cssText = r === chosen
