@@ -14,6 +14,7 @@ const RECENT_ROWS = 8;
 
 let _orgId = null;
 let _timer = null;
+let _windowDays = 7;
 
 function esc(s) {
     const div = document.createElement('div');
@@ -112,11 +113,31 @@ export async function renderSettingsObservabilityTab() {
     stopObservabilityPolling();
 
     container.innerHTML = `
-        <div class="settings-page-header">
-            <h1>Observability</h1>
-            <p>Real-time operational and governance telemetry. This view refreshes automatically every 30 seconds; the tamper-evident history lives in the Audit Hub.</p>
+        <div class="settings-page-header flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h1>Observability &amp; Productivity</h1>
+                <p>Live latency, R1-R4 risk enforcement, team productivity, and appliance health. Auto-refreshes every 30s.</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="inline-flex rounded-lg border border-gray-200 dark:border-neutral-700 overflow-hidden text-xs">
+                    <button type="button" data-obs-days="1" class="obs-range-btn px-2.5 py-1.5 font-medium transition-colors">24h</button>
+                    <button type="button" data-obs-days="7" class="obs-range-btn px-2.5 py-1.5 font-medium transition-colors">7d</button>
+                    <button type="button" data-obs-days="30" class="obs-range-btn px-2.5 py-1.5 font-medium transition-colors">30d</button>
+                </div>
+                <button type="button" id="obs-refresh-btn" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-neutral-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-colors">Refresh</button>
+            </div>
         </div>
         <p id="obs-updated" class="text-xs text-gray-400 dark:text-gray-500 mb-4"></p>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" id="obs-kpis">
+            <div class="settings-card">${spinner()}</div>
+            <div class="settings-card">${spinner()}</div>
+            <div class="settings-card">${spinner()}</div>
+            <div class="settings-card">${spinner()}</div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+            <div class="settings-card" id="obs-risk">${spinner()}</div>
+            <div class="settings-card" id="obs-productivity">${spinner()}</div>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div class="settings-card" id="obs-integrity">${spinner()}</div>
             <div class="settings-card" id="obs-model">${spinner()}</div>
@@ -125,6 +146,25 @@ export async function renderSettingsObservabilityTab() {
         <div class="settings-card mb-4" id="obs-alerts">${spinner()}</div>
         <div class="settings-card" id="obs-faculty">${spinner()}</div>
     `;
+
+    const syncRangeButtons = () => {
+        container.querySelectorAll('.obs-range-btn').forEach(btn => {
+            const active = Number(btn.dataset.obsDays) === _windowDays;
+            btn.className = active
+                ? 'obs-range-btn px-2.5 py-1.5 font-medium bg-green-600 text-white transition-colors'
+                : 'obs-range-btn px-2.5 py-1.5 font-medium bg-white dark:bg-neutral-900 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-colors';
+        });
+    };
+    syncRangeButtons();
+    container.querySelectorAll('.obs-range-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            _windowDays = Number(btn.dataset.obsDays) || 7;
+            syncRangeButtons();
+            refreshObservability();
+        });
+    });
+    const refreshBtn = document.getElementById('obs-refresh-btn');
+    if (refreshBtn) refreshBtn.addEventListener('click', () => refreshObservability());
 
     let org = null;
     try {
@@ -166,6 +206,7 @@ export function stopObservabilityPolling() {
 async function refreshObservability() {
     if (!_orgId) return;
     await Promise.allSettled([
+        loadTelemetryAndProductivity(),
         loadIntegrity(),
         loadModelServer(),
         loadActivity(),
@@ -173,7 +214,165 @@ async function refreshObservability() {
         loadFaculty(),
     ]);
     const upd = document.getElementById('obs-updated');
-    if (upd) upd.textContent = `Last updated ${new Date().toLocaleTimeString()}`;
+    if (upd) upd.textContent = `Last updated ${new Date().toLocaleTimeString()} (window: ${_windowDays === 1 ? '24h' : _windowDays + 'd'})`;
+}
+
+function fmtSec(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';
+    const n = Number(v);
+    if (n < 60) return `${n.toFixed(1)}s`;
+    const m = Math.floor(n / 60);
+    const s = Math.round(n % 60);
+    return `${m}m ${s}s`;
+}
+
+function fmtSaved(mins) {
+    const m = Number(mins || 0);
+    if (m < 60) return `${Math.round(m)}m`;
+    const h = m / 60;
+    return h >= 10 ? `${Math.round(h)}h` : `${h.toFixed(1)}h`;
+}
+
+async function loadTelemetryAndProductivity() {
+    const kpiEl = document.getElementById('obs-kpis');
+    try {
+        const data = await api.getOrgObservability(_orgId, _windowDays);
+        const lat = data.latency || {};
+        const rc = data.risk_classes || {};
+        const prod = data.productivity || {};
+        const topTools = data.top_tools || [];
+
+        const r4Blocked = (rc.R4 && rc.R4.blocked) || 0;
+        const r4Total = (rc.R4 && rc.R4.total) || 0;
+        const approvalStr = prod.approval_rate_pct != null ? `${prod.approval_rate_pct}%` : '-';
+        const spiritStr = prod.avg_spirit_score != null ? `${prod.avg_spirit_score}/10` : '-';
+        const src = prod.sources || { cli: 0, web: 0 };
+
+        if (kpiEl) {
+            kpiEl.innerHTML = `
+                <div class="settings-card">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">Avg Run Latency</div>
+                    <div class="text-2xl font-bold text-gray-900 dark:text-white mt-1">${fmtSec(lat.avg_sec)}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">p50 ${fmtSec(lat.p50_sec)} · p95 ${fmtSec(lat.p95_sec)}</div>
+                </div>
+                <div class="settings-card">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">Autonomous Actions</div>
+                    <div class="text-2xl font-bold text-gray-900 dark:text-white mt-1">${Number(prod.total_tool_actions || 0).toLocaleString()}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">${Number(prod.total_runs || 0).toLocaleString()} runs · ${src.cli || 0} CLI / ${src.web || 0} Web</div>
+                </div>
+                <div class="settings-card">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">Policy Approval Rate</div>
+                    <div class="text-2xl font-bold text-gray-900 dark:text-white mt-1">${approvalStr}</div>
+                    <div class="text-xs ${r4Blocked > 0 ? 'text-red-500 font-medium' : 'text-gray-500 dark:text-gray-400'} mt-1">R4 blocked: ${r4Blocked} · Spirit ${spiritStr}</div>
+                </div>
+                <div class="settings-card">
+                    <div class="text-xs text-gray-500 dark:text-gray-400">Est. Time Saved</div>
+                    <div class="text-2xl font-bold text-green-600 dark:text-green-400 mt-1">${fmtSaved(prod.estimated_minutes_saved)}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">${prod.active_users || 0} active user(s) · ${prod.active_conversations || 0} sessions</div>
+                </div>
+            `;
+        }
+
+        const riskMeta = [
+            { key: 'R1', label: 'R1 Read-Only', bar: 'bg-green-500', pill: 'text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-950/50' },
+            { key: 'R2', label: 'R2 Reversible Change', bar: 'bg-cyan-500', pill: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50' },
+            { key: 'R3', label: 'R3 Privileged / High-Impact', bar: 'bg-amber-500', pill: 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50' },
+            { key: 'R4', label: 'R4 Destructive / Blocked', bar: 'bg-red-500', pill: 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50' },
+        ];
+        const totalRisk = Math.max(1, riskMeta.reduce((acc, m) => acc + ((rc[m.key] && rc[m.key].total) || 0), 0));
+        const hasAnyRisk = riskMeta.some(m => ((rc[m.key] && rc[m.key].total) || 0) > 0);
+
+        const barsHtml = hasAnyRisk
+            ? riskMeta.map(m => {
+                const stat = rc[m.key] || { total: 0, approved: 0, blocked: 0 };
+                const pct = Math.round((stat.total / totalRisk) * 100);
+                return `
+                    <div class="mb-2.5">
+                        <div class="flex items-center justify-between text-xs mb-1">
+                            <span class="px-1.5 py-0.5 rounded font-medium ${m.pill}">${m.label}</span>
+                            <span class="text-gray-600 dark:text-gray-300">
+                                <strong>${stat.total}</strong> (${pct}%)
+                                ${stat.blocked > 0 ? `<span class="text-red-500 ml-1">· ${stat.blocked} blocked</span>` : ''}
+                            </span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-gray-100 dark:bg-neutral-800 overflow-hidden">
+                            <div class="h-full ${m.bar} rounded-full" style="width:${pct}%"></div>
+                        </div>
+                    </div>`;
+            }).join('')
+            : `<p class="text-sm text-gray-500 dark:text-gray-400 mb-3">No governed tool calls recorded in this window.</p>`;
+
+        const toolsHtml = topTools.length
+            ? `<div class="mt-4 pt-3 border-t border-gray-100 dark:border-neutral-800">
+                <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Top Tools</div>
+                <div class="flex flex-wrap gap-1.5">
+                    ${topTools.map(t => `
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300">
+                            <span class="font-mono">${esc(t.tool)}</span>
+                            <span class="text-gray-400">${t.total}</span>
+                            ${t.blocked > 0 ? `<span class="text-red-500">(${t.blocked} blk)</span>` : ''}
+                        </span>
+                    `).join('')}
+                </div>
+               </div>`
+            : '';
+
+        const toolLatNote = lat.tool_avg_ms != null
+            ? `<p class="text-xs text-gray-400 dark:text-gray-500 mt-2">Avg tool execution: ${(lat.tool_avg_ms / 1000).toFixed(2)}s (${lat.tool_samples} samples)</p>`
+            : '';
+
+        setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', barsHtml + toolsHtml + toolLatNote));
+
+        const agents = prod.by_agent || [];
+        const users = prod.by_user || [];
+        const agentTable = agents.length
+            ? `<div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="text-left text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-neutral-800">
+                            <th class="pb-1.5 font-medium">Agent</th>
+                            <th class="pb-1.5 font-medium text-right">Runs</th>
+                            <th class="pb-1.5 font-medium text-right">Tools</th>
+                            <th class="pb-1.5 font-medium text-right">Avg Time</th>
+                            <th class="pb-1.5 font-medium text-right">Spirit</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-neutral-800">
+                        ${agents.slice(0, 6).map(a => `
+                            <tr>
+                                <td class="py-1.5 font-medium text-gray-800 dark:text-gray-200">${esc(a.agent)}</td>
+                                <td class="py-1.5 text-right text-gray-600 dark:text-gray-300">${a.runs}</td>
+                                <td class="py-1.5 text-right text-gray-600 dark:text-gray-300">${a.tools}</td>
+                                <td class="py-1.5 text-right text-gray-600 dark:text-gray-300">${fmtSec(a.avg_latency_sec)}</td>
+                                <td class="py-1.5 text-right text-gray-600 dark:text-gray-300">${a.avg_spirit != null ? `${a.avg_spirit}/10` : '-'}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+               </div>`
+            : `<p class="text-sm text-gray-500 dark:text-gray-400">No agent runs recorded in this window.</p>`;
+
+        const userTable = users.length
+            ? `<div class="mt-4 pt-3 border-t border-gray-100 dark:border-neutral-800">
+                <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Team Adoption</div>
+                <div class="space-y-1.5">
+                    ${users.slice(0, 5).map(u => `
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="truncate text-gray-700 dark:text-gray-300 max-w-[60%]">${esc(u.user)}</span>
+                            <span class="text-gray-500 dark:text-gray-400">${u.runs} runs · ${u.tools} tools${u.avg_spirit != null ? ` · ${u.avg_spirit}/10` : ''}</span>
+                        </div>
+                    `).join('')}
+                </div>
+               </div>`
+            : '';
+
+        const formulaNote = `<p class="text-[11px] text-gray-400 dark:text-gray-500 mt-3">Time saved estimate: 2 min per approved tool action + 3 min per approved run.</p>`;
+        setSection('obs-productivity', cardTitle('Productivity Hub', agentTable + userTable + formulaNote));
+    } catch (e) {
+        if (kpiEl) kpiEl.innerHTML = `<div class="settings-card col-span-full">${sectionError('observability telemetry', e)}</div>`;
+        setSection('obs-risk', cardTitle('Risk Levels (R1-R4) & Tool Activity', sectionError('risk breakdown', e)));
+        setSection('obs-productivity', cardTitle('Productivity Hub', sectionError('productivity metrics', e)));
+    }
 }
 
 async function loadIntegrity() {

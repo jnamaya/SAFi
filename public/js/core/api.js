@@ -496,6 +496,10 @@ export async function getOrgUsage(orgId, days = 30) {
     return httpGet(`/api/organizations/${orgId}/usage?days=${days}`);
 }
 
+export async function getOrgObservability(orgId, days = 7) {
+    return httpGet(`/api/organizations/${orgId}/observability?days=${days}`);
+}
+
 export async function getDeploymentUsage(days = 30) {
     return httpGet(`/api/organizations/usage/deployment?days=${days}`);
 }

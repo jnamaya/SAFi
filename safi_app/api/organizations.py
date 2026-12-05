@@ -304,6 +304,247 @@ def verify_domain_directory():
     })
 
 
+@organizations_bp.route('/organizations/<org_id>/observability', methods=['GET'])
+def get_org_observability(org_id):
+    if not (check_permission('admin') or check_permission('auditor')):
+        return jsonify({"error": "Forbidden"}), 403
+    if str(org_id) != str(get_current_org_id()):
+        return jsonify({"error": "Forbidden"}), 403
+    days = request.args.get('days', 7, type=int) or 7
+    days = max(1, min(90, days))
+    try:
+        from ..persistence import crypto
+        from ..core.faculties.will import WillGate
+
+        conn = db.get_db_connection()
+        if not conn:
+            return jsonify({"error": "Database unavailable"}), 503
+        try:
+            cur = conn.cursor(dictionary=True)
+
+            cur.execute(
+                "SELECT g.id, g.user_id, g.profile_key, g.will_decision, g.will_stage, "
+                "g.spirit_score, g.drift, g.record_enc, g.created_at, u.email, u.username "
+                "FROM governance_records g "
+                "LEFT JOIN users u ON u.id = g.user_id "
+                "WHERE g.org_id = %s AND g.created_at >= (UTC_TIMESTAMP() - INTERVAL %s DAY) "
+                "ORDER BY g.created_at DESC LIMIT 1000",
+                (org_id, days),
+            )
+            gov_rows = cur.fetchall() or []
+
+            cur.execute(
+                "SELECT c.id AS conv_id, c.source, h.role, h.profile_name, h.timestamp "
+                "FROM chat_history h "
+                "JOIN conversations c ON c.id = h.conversation_id "
+                "JOIN users u ON u.id = c.user_id "
+                "WHERE u.org_id = %s AND h.timestamp >= (UTC_TIMESTAMP() - INTERVAL %s DAY) "
+                "ORDER BY c.id, h.timestamp ASC, h.id ASC LIMIT 5000",
+                (org_id, days),
+            )
+            hist_rows = cur.fetchall() or []
+        finally:
+            conn.close()
+
+        run_durations = []
+        agent_durations = {}
+        conv_sources = {}
+        last_user_ts = {}
+        for row in hist_rows:
+            cid = row.get("conv_id")
+            src = (row.get("source") or "web").lower()
+            if cid:
+                conv_sources[cid] = "cli" if src == "cli" else "web"
+            role = (row.get("role") or "").lower()
+            ts = row.get("timestamp")
+            if not ts:
+                continue
+            if role == "user":
+                last_user_ts[cid] = ts
+            elif role in ("ai", "assistant"):
+                prev = last_user_ts.pop(cid, None)
+                if prev is not None:
+                    delta = (ts - prev).total_seconds()
+                    if 0.1 <= delta <= 600.0:
+                        run_durations.append(delta)
+                        ag = row.get("profile_name") or "default"
+                        agent_durations.setdefault(ag, []).append(delta)
+
+        def _pct(vals, p):
+            if not vals:
+                return None
+            s = sorted(vals)
+            idx = min(len(s) - 1, max(0, int(round((p / 100.0) * (len(s) - 1)))))
+            return round(s[idx], 2)
+
+        risk_classes = {
+            "R1": {"total": 0, "approved": 0, "blocked": 0},
+            "R2": {"total": 0, "approved": 0, "blocked": 0},
+            "R3": {"total": 0, "approved": 0, "blocked": 0},
+            "R4": {"total": 0, "approved": 0, "blocked": 0},
+        }
+        tool_counts = {}
+        tool_durations = []
+        by_agent = {}
+        by_user = {}
+        active_users = set()
+        total_runs = 0
+        approved_runs = 0
+        blocked_runs = 0
+        spirit_scores = []
+
+        for row in gov_rows:
+            uid = row.get("user_id") or ""
+            user_label = row.get("email") or row.get("username") or uid or "unknown"
+            if uid:
+                active_users.add(uid)
+            agent = row.get("profile_key") or "default"
+            decision = (row.get("will_decision") or "").lower()
+            stage = (row.get("will_stage") or "").lower()
+            spirit = row.get("spirit_score")
+
+            ag_entry = by_agent.setdefault(agent, {
+                "agent": agent, "runs": 0, "tools": 0, "approved": 0, "blocked": 0, "spirits": []
+            })
+            u_entry = by_user.setdefault(user_label, {
+                "user": user_label, "runs": 0, "tools": 0, "spirits": []
+            })
+
+            is_final_turn = (stage != "tool_intent") or (spirit is not None)
+            if is_final_turn:
+                total_runs += 1
+                ag_entry["runs"] += 1
+                u_entry["runs"] += 1
+                if decision in ("approve", "approved", ""):
+                    approved_runs += 1
+                    ag_entry["approved"] += 1
+                else:
+                    blocked_runs += 1
+                    ag_entry["blocked"] += 1
+                if spirit is not None:
+                    try:
+                        sv = float(spirit)
+                        spirit_scores.append(sv)
+                        ag_entry["spirits"].append(sv)
+                        u_entry["spirits"].append(sv)
+                    except Exception:
+                        pass
+
+            rec = None
+            enc = row.get("record_enc")
+            if enc:
+                try:
+                    rec = json.loads(crypto.decrypt_text(enc))
+                except Exception:
+                    try:
+                        rec = json.loads(enc)
+                    except Exception:
+                        rec = None
+
+            tcs = (rec.get("toolCalls") if isinstance(rec, dict) else None) or []
+            if isinstance(tcs, list):
+                for tc in tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    tname = tc.get("tool_name") or tc.get("tool") or "unknown"
+                    tparams = tc.get("parameters") or tc.get("params") or {}
+                    tdec = (tc.get("decision") or decision or "approve").lower()
+                    rc = (tc.get("risk_class") or "").upper()
+                    if rc not in risk_classes:
+                        try:
+                            rc, _ = WillGate.classify_tool_risk(tname, tparams if isinstance(tparams, dict) else {}, {})
+                        except Exception:
+                            rc = "R1"
+                    if rc not in risk_classes:
+                        rc = "R1"
+                    risk_classes[rc]["total"] += 1
+                    is_ok = tdec in ("approve", "approved", "")
+                    if is_ok:
+                        risk_classes[rc]["approved"] += 1
+                    else:
+                        risk_classes[rc]["blocked"] += 1
+
+                    te = tool_counts.setdefault(tname, {"tool": tname, "total": 0, "blocked": 0})
+                    te["total"] += 1
+                    if not is_ok:
+                        te["blocked"] += 1
+
+                    ag_entry["tools"] += 1
+                    u_entry["tools"] += 1
+
+                    dur = tc.get("duration_ms")
+                    if isinstance(dur, (int, float)) and 0 <= dur <= 600000:
+                        tool_durations.append(float(dur))
+
+        total_tools = sum(v["total"] for v in risk_classes.values())
+        approved_tools = sum(v["approved"] for v in risk_classes.values())
+        blocked_tools = sum(v["blocked"] for v in risk_classes.values())
+
+        agents_out = []
+        for ag, v in by_agent.items():
+            durs = agent_durations.get(ag) or []
+            tot_r = v["runs"]
+            agents_out.append({
+                "agent": ag,
+                "runs": tot_r,
+                "tools": v["tools"],
+                "approved": v["approved"],
+                "blocked": v["blocked"],
+                "approval_rate_pct": round((v["approved"] / tot_r) * 100.0, 1) if tot_r else None,
+                "avg_spirit": round(sum(v["spirits"]) / len(v["spirits"]), 1) if v["spirits"] else None,
+                "avg_latency_sec": round(sum(durs) / len(durs), 2) if durs else None,
+            })
+        agents_out.sort(key=lambda x: (x["runs"] + x["tools"]), reverse=True)
+
+        users_out = []
+        for u, v in by_user.items():
+            users_out.append({
+                "user": u,
+                "runs": v["runs"],
+                "tools": v["tools"],
+                "avg_spirit": round(sum(v["spirits"]) / len(v["spirits"]), 1) if v["spirits"] else None,
+            })
+        users_out.sort(key=lambda x: (x["runs"] + x["tools"]), reverse=True)
+
+        top_tools = sorted(tool_counts.values(), key=lambda x: x["total"], reverse=True)[:10]
+        cli_convs = sum(1 for s in conv_sources.values() if s == "cli")
+        web_convs = sum(1 for s in conv_sources.values() if s != "cli")
+
+        return jsonify({
+            "ok": True,
+            "window_days": days,
+            "latency": {
+                "avg_sec": round(sum(run_durations) / len(run_durations), 2) if run_durations else None,
+                "p50_sec": _pct(run_durations, 50),
+                "p95_sec": _pct(run_durations, 95),
+                "sample_count": len(run_durations),
+                "tool_avg_ms": round(sum(tool_durations) / len(tool_durations), 1) if tool_durations else None,
+                "tool_samples": len(tool_durations),
+            },
+            "risk_classes": risk_classes,
+            "top_tools": top_tools,
+            "productivity": {
+                "total_runs": total_runs,
+                "approved_runs": approved_runs,
+                "blocked_runs": blocked_runs,
+                "approval_rate_pct": round((approved_runs / total_runs) * 100.0, 1) if total_runs else None,
+                "total_tool_actions": total_tools,
+                "approved_tool_actions": approved_tools,
+                "blocked_tool_actions": blocked_tools,
+                "active_users": len(active_users),
+                "active_conversations": len(conv_sources),
+                "sources": {"cli": cli_convs, "web": web_convs},
+                "avg_spirit_score": round(sum(spirit_scores) / len(spirit_scores), 1) if spirit_scores else None,
+                "estimated_minutes_saved": (approved_tools * 2) + (approved_runs * 3),
+                "by_agent": agents_out[:10],
+                "by_user": users_out[:10],
+            },
+        })
+    except Exception as e:
+        current_app.logger.error(f"Error fetching org observability: {e}")
+        return jsonify({"error": "Internal Server Error"}), 500
+
+
 @organizations_bp.route('/organizations/<org_id>/usage', methods=['GET'])
 @require_role('admin')
 def get_org_usage(org_id):
