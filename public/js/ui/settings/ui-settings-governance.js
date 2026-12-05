@@ -283,9 +283,11 @@ function openRiskClassificationModal(policy) {
         },
         {
             key: 'R2',
-            name: 'Deletions & System/Shell Changes',
+            name: wr.allow_sudo ? 'Deletions & System/Shell Changes' : 'Workspace Deletions & Shell Commands',
             pill: 'background:rgba(59,130,246,0.16);color:#3b82f6;border:1px solid rgba(59,130,246,0.35)',
-            examples: 'delete, remove, rm, unlink, truncate, shred, tee; general bash / sys-exec commands; sysadmin config writes (/etc/nginx, /etc/apache2, /etc/ssl, /etc/systemd).',
+            examples: wr.allow_sudo
+                ? 'delete, remove, rm, unlink, truncate, shred, tee; general bash / sys-exec commands; authorized sysadmin config writes (/etc/nginx, /etc/apache2, /etc/ssl, /etc/systemd).'
+                : 'delete, remove, rm, unlink, truncate, shred, tee; general workspace bash commands (system directories like /etc, /var, /usr, and sudo/ssh remain hard-blocked at R4).',
         },
         {
             key: 'R3',
