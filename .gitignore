@@ -124,3 +124,7 @@ certs/
 cybersecurity
 public/downloads/
 *.whl
+
+# Local-only LoRA training scripts (not tracked yet)
+scripts/export_lora_dataset.py
+scripts/train_safi_lora.py
