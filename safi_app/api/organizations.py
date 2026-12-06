@@ -1562,9 +1562,19 @@ def _fetch_tcb_releases():
                             for r in data.get("releases") or []:
                                 fp = str(r.get("fingerprint") or "").strip().lower()
                                 if re.fullmatch(r"[0-9a-f]{64}", fp):
+                                    # Registry entries use "version"/"released" (or
+                                    # "released_at"); older lists used "tag"/"date".
+                                    # Accept both so the release label always renders.
+                                    tag = str(r.get("tag") or r.get("version") or "").strip()
+                                    date = str(
+                                        r.get("date")
+                                        or r.get("released")
+                                        or r.get("released_at")
+                                        or ""
+                                    ).strip()
                                     parsed.append({
-                                        "tag": str(r.get("tag") or ""),
-                                        "date": str(r.get("date") or ""),
+                                        "tag": tag,
+                                        "date": date,
                                         "fingerprint": fp,
                                     })
                             if parsed:
