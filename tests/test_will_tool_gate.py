@@ -348,5 +348,80 @@ class TestToolAuthorizationCompile(unittest.TestCase):
                 self.assertEqual(decision, "violation")
 
 
+class TestClassificationRefinements(unittest.TestCase):
+    """Covers the 2026-12 classification fixes: publish/upload R3, find action
+    flags, state-changing shell commands to R2, and the query-substring demotion."""
+
+    def classify(self, tool, params):
+        return WillGate.classify_tool_risk(tool, params, {})
+
+    def test_package_publish_subcommands_are_r3(self):
+        for cmd in [
+            "npm publish",
+            "cargo publish",
+            "twine upload dist/*",
+            "pip upload dist/*",
+            "npm publish && git push",
+        ]:
+            with self.subTest(cmd=cmd):
+                risk, _ = self.classify("bash", {"command": cmd})
+                self.assertEqual(risk, "R3")
+
+    def test_local_builds_stay_r1(self):
+        for cmd in ["npm run build", "make ; npm test", "npm test"]:
+            with self.subTest(cmd=cmd):
+                risk, _ = self.classify("bash", {"command": cmd})
+                self.assertEqual(risk, "R1")
+
+    def test_network_fetching_installs_are_r3(self):
+        # Registry installs/downloads reach the network, so they classify R3
+        # (this verdict is also the layer-1/layer-2 egress handshake trigger).
+        for cmd in ["npm install", "npm ci", "pip install requests", "pip download requests"]:
+            with self.subTest(cmd=cmd):
+                risk, _ = self.classify("bash", {"command": cmd})
+                self.assertEqual(risk, "R3")
+
+    def test_publish_shaped_tool_names_are_r3(self):
+        for tool in ["npm_publish", "cargo_publish", "pip_upload", "twine_upload",
+                     "upload_report", "submit_form"]:
+            with self.subTest(tool=tool):
+                risk, _ = self.classify(tool, {})
+                self.assertEqual(risk, "R3")
+
+    def test_find_destructive_flags_promote_out_of_r0(self):
+        for cmd, want in [
+            ("find . -name '*.py'", "R0"),
+            ("find . -name '*.py' -delete", "R1"),
+            ("find . -name x -fprintf out.txt %p", "R1"),
+            ("find . -name x -delete ; ls", "R1"),
+            ("find . -name x -exec rm {} ;", "R2"),
+        ]:
+            with self.subTest(cmd=cmd):
+                risk, _ = self.classify("bash", {"command": cmd})
+                self.assertEqual(risk, want)
+
+    def test_state_changing_shell_commands_are_r2(self):
+        for cmd in [
+            "mv a.txt b.txt",
+            "sed -i 's/a/b/' f.txt",
+            "chmod 755 run.sh",
+            "chown user file",
+        ]:
+            with self.subTest(cmd=cmd):
+                risk, _ = self.classify("bash", {"command": cmd})
+                self.assertEqual(risk, "R2")
+
+    def test_bare_query_no_longer_read_only_substring(self):
+        for tool in ["query", "query_users", "execute_query"]:
+            with self.subTest(tool=tool):
+                risk, _ = self.classify(tool, {})
+                self.assertEqual(risk, "R1")
+
+        for tool in ["search_logs", "read_file"]:
+            with self.subTest(tool=tool):
+                risk, _ = self.classify(tool, {})
+                self.assertEqual(risk, "R0")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

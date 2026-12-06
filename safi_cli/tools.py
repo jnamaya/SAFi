@@ -638,6 +638,38 @@ def _glob_match(rel: str, filename: str, pattern: str, compiled: re.Pattern) -> 
 
 _BWRAP_PROBE_RESULT: Optional[bool] = None
 _BWRAP_WARNED: bool = False
+_NETWORK_HANDSHAKE_WARNED: bool = False
+
+
+def _command_is_network_capable(cmd: str) -> bool:
+    """Layer-1/layer-2 handshake.
+
+    Returns True when the command string matches a network-capable command
+    (curl, git push, pip install, ...) — i.e. the deterministic gate would
+    classify it R3 as a network event. Callers grant network access only in
+    that case; everything else for non-sysadmin agents runs with egress
+    removed (--unshare-net on Linux, (deny network-outbound) on macOS).
+
+    This mirrors WillGate.classify_tool_risk's word-boundary semantics via
+    security_policy.command_matches_any, keyed off the same network_shell_
+    commands table. If the security_policy module cannot be imported (broken
+    install, standalone safi_cli usage) we fail open — layer 1 would be
+    absent too, so refusing egress here would only produce confusing
+    connect-time failures with no policy layer to explain them.
+    """
+    global _NETWORK_HANDSHAKE_WARNED
+    try:
+        from safi_app import security_policy
+    except Exception:
+        if not _NETWORK_HANDSHAKE_WARNED:
+            _NETWORK_HANDSHAKE_WARNED = True
+            logger.warning(
+                "safi_app.security_policy unavailable — network handshake "
+                "disabled; treating all shell commands as network-capable."
+            )
+        return True
+    commands = security_policy.DEFAULT_TOOL_RISK_RULES.get("network_shell_commands") or []
+    return security_policy.command_matches_any(cmd, commands)
 
 
 def _bwrap_usable(bwrap_path: str) -> bool:
@@ -703,6 +735,17 @@ def _build_bwrap_command(
 
     home = Path.home().resolve()
     is_sysadmin = _is_sysadmin_agent(agent)
+
+    # Layer-2 egress isolation (the layer-1/layer-2 handshake). Non-sysadmin
+    # agents lose the network namespace unless the visible command string was
+    # classified as network-capable by layer 1 (curl, git push, pip install,
+    # ...). This closes the documented Linux/macOS asymmetry: ambient egress
+    # is gone, and `bash script.sh` runs network-less unless the command
+    # string itself was an R3 network event. Sysadmin keeps full network by
+    # design (identity/cloud-ops role). --unshare-net preserves loopback, so
+    # localhost services keep working.
+    if not is_sysadmin and not _command_is_network_capable(cmd):
+        bwrap_cmd.append("--unshare-net")
 
     if not is_sysadmin:
         bwrap_cmd.extend(["--tmpfs", "/root"])
@@ -799,6 +842,7 @@ def _macos_sandbox_usable(sandbox_exec_path: str) -> bool:
 def _build_macos_sandbox_profile(
     workspace_root: Path,
     agent: Optional[str] = None,
+    cmd: str = "",
 ) -> str:
     ws_resolved = workspace_root.resolve()
     ws = str(ws_resolved)
@@ -809,6 +853,17 @@ def _build_macos_sandbox_profile(
     rules: List[str] = [
         "(version 1)",
         "(allow default)",
+        # Layer-2 egress isolation handshake (macOS mirror of the bwrap
+        # --unshare-net logic). Non-sysadmin agents lose outbound network
+        # unless the visible command string was classified as a
+        # network-capable R3 event (curl, git push, pip install, ...).
+        # SBPL evaluates last-match-wins, so the SSH_AUTH_SOCK and localhost
+        # carve-outs below still take precedence for agent forwarding.
+        *(
+            []
+            if (is_sysadmin or _command_is_network_capable(cmd))
+            else ["(deny network-outbound)"]
+        ),
         "(deny file-write*)",
         "(allow file-write*"
         f" (subpath {_sb_quote(ws)})"
@@ -902,7 +957,7 @@ def _build_macos_sandbox_command(
             )
         return None
 
-    profile = _build_macos_sandbox_profile(workspace_root, agent=agent)
+    profile = _build_macos_sandbox_profile(workspace_root, agent=agent, cmd=cmd)
     return [sandbox_exec_path, "-p", profile, "/bin/bash", "-c", cmd]
 
 

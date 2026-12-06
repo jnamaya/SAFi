@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-RULESET_VERSION = "builtin-security-baseline-2"
+RULESET_VERSION = "builtin-security-baseline-3"
 
 INJECTION_SIGNATURES: dict[str, list[str]] = {
 
@@ -434,7 +434,12 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "read", "grep", "glob", "list", "search", "find",
         "status", "view", "show", "cat",
     ],
-    "r0_substrings": ["read", "search", "query"],
+    # NOTE: "query" was removed from r0_substrings deliberately: a tool named
+    # query_* / execute_query may run destructive SQL (DROP/TRUNCATE/DELETE),
+    # and substring-classifying it as read-only masked that. It now falls
+    # through to the R1 default ("standard operational tool call") unless the
+    # profile author lists it explicitly.
+    "r0_substrings": ["read", "search"],
     "r1_tools": [
         "write", "edit", "patch", "create", "append", "update",
         "task", "delegate_subagent",
@@ -443,18 +448,86 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "delete", "remove", "drop", "wipe", "rm", "unlink",
     ],
     "r2_substrings": ["drop_table", "truncate_table", "delete_file"],
-    "r3_tools": ["send_email", "post_webhook", "external_api"],
-    "r3_prefixes": ["send_", "post_", "publish_", "deploy_", "broadcast_"],
-    "r2_shell_commands": ["rm", "unlink", "truncate", "shred", "tee"],
+    "r3_tools": [
+        "send_email", "post_webhook", "external_api",
+        "npm_publish", "cargo_publish", "pip_upload", "twine_upload",
+    ],
+    "r3_prefixes": [
+        "send_", "post_", "publish_", "deploy_", "broadcast_",
+        "upload_", "submit_",
+    ],
+    # Package-manager invocations with external, third-party-visible side
+    # effects. These promote the R1 build-tool override to R3 (see
+    # r3_shell_re handling in classify_tool_risk).
+    "r3_shell_commands": [
+        "npm publish", "npm deprecate", "npm owner",
+        "cargo publish", "pip upload", "twine upload",
+    ],
+    # Deliberately excludes silently-destructive-but-"reversible-looking"
+    # commands: mv overwrites targets, sed -i edits in place, chmod/chown
+    # alter protection state. They get the R2 flagged tier rather than the
+    # plain R1 "reversible local modification" label.
+    "r2_shell_commands": [
+        "rm", "unlink", "truncate", "shred", "tee",
+        "mv", "sed -i", "chmod", "chown",
+    ],
     "r0_shell_commands": [
         "cat", "grep", "ls", "echo", "pwd",
         "git status", "git log", "git diff", "find",
     ],
+    # find is only read-only when it lacks mutating action flags; -exec and
+    # friends promote the whole command to R1 (see _find_action_flags_re).
+    "find_destructive_flags": [
+        "-delete", "-exec", "-execdir", "-ok", "-okdir",
+        "-fprintf", "-fprint", "-fprint0", "-fls",
+    ],
     "r1_shell_override_commands": [
-        "git commit", "git push", "git pull",
+        "git commit", "git pull", "git merge", "git rebase", "git stash",
         "npm", "pip", "cargo", "make",
     ],
+    # Commands that reach the network when executed. Layer 2 (OS sandbox)
+    # consults this table via the layer-1/layer-2 handshake: shell commands
+    # matching none of these run under `--unshare-net` (Linux) / a
+    # `(deny network-outbound)` profile rule (macOS) for non-sysadmin
+    # agents, so network access becomes an explicit, classified R3 event
+    # instead of an ambient capability. This also partially closes the
+    # `bash script.sh` blind spot: the script runs network-less unless the
+    # visible command string itself was classified as network-capable.
+    "network_shell_commands": [
+        # Transfer / raw sockets
+        "curl", "wget", "nc", "ncat", "socat", "telnet", "ftp",
+        "ssh", "scp", "rsync",
+        # Probing / resolution
+        "ping", "dig", "nslookup", "host",
+        # Network-touching git operations (git commit/merge/rebase stay R1)
+        "git push", "git pull", "git fetch", "git clone", "git ls-remote",
+        "git submodule update",
+        # Package managers fetching from registries
+        "pip install", "pip download",
+        "npm install", "npm ci", "npm view", "npm exec", "npx",
+        "cargo fetch", "cargo install", "cargo add",
+        "gem install", "composer install",
+        "apt-get install", "apt-get update", "apt install", "apt update",
+        "brew install",
+    ],
 }
+
+
+def command_matches_any(cmd: str, commands: list[str] | tuple[str, ...] | None) -> bool:
+    """Return True if the shell command string contains any of the listed
+    commands (multi-token entries are matched as consecutive arguments, with
+    word boundaries, case-insensitively). Mirrors the word-boundary semantics
+    of WillGate._build_word_boundary_regex so layer 1 and layer 2 agree."""
+    import re
+
+    parts = [
+        r"\s+".join(re.escape(part) for part in str(c).strip().split())
+        for c in (commands or [])
+        if str(c or "").strip()
+    ]
+    if not parts:
+        return False
+    return re.search(rf"\b({'|'.join(parts)})\b", cmd, re.IGNORECASE) is not None
 
 PRIVILEGED_TOOL_RISK_RULES: dict[str, object] = {
     **DEFAULT_TOOL_RISK_RULES,

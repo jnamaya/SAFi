@@ -263,11 +263,15 @@ W_{\text{tool}}(\tau, \pi) = \begin{cases} \text{violation} & \tau \notin T_{\te
 
 A **resulting** $T_{\text{allow}} = \varnothing$ is **deny-all**, not skip. There is **no read-only bypass**: even a read tool is classified into $R_4$ and blocked if it targets a forbidden path or violates parameter constraints. Parameter constraints are default-deny: an omitted constrained parameter is a violation (the tool's server-side default is unvetted). In the orchestrator's agentic loop, tool execution is additionally guarded by repeat/same-file-read circuit breakers and an optional Conscience tool preflight (`audit_tool_intents=True`). By default, a blocked intent feeds the block reason back to the Intellect for a governed text response; policies may opt into redirecting the entire turn via `will_rules.redirect_on_tool_block = True`.
 
+**Classification refinements and profile-relativity of R4.** Three properties of the risk schema are load-bearing for auditors:
+
+1. **R4 is profile-relative, not absolute.** Two rule tables exist in `security_policy.py`: `DEFAULT_TOOL_RISK_RULES` and `PRIVILEGED_TOOL_RISK_RULES` (selected by the profile's `allow_sudo` flag). The privileged variant narrows `forbidden_paths` to private-key material only and empties `forbidden_executables` (`sudo`, `su`, `ssh`, `scp`, `sftp` become callable). An R4 verdict therefore means "forbidden *for this profile*," and an audit trail must record which table produced the classification.
+2. **External-side-effect detection is subcommand-aware for dev toolchains.** The R1 override for `npm`/`pip`/`cargo`/`make`/`twine` shell commands is suppressed when the command contains a publish/upload/submit subcommand (`r3_shell_commands`), which is then classified **R3**. Tool names matching those patterns (e.g. `npm_publish`) are likewise R3.
+3. **Read-only shell commands are flag-sensitive.** A command whose every segment is read-only (`r0_shell_commands`) is R0 **unless** (a) it overrides into R1/R3, (b) `find` carries a destructive action flag (`-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-f*print`; `find_destructive_flags`) — classified **R1** (or R2 when the action itself matches `r2_shell_commands`, e.g. `-exec rm`), or (c) it contains a redirection (`>`) — classified **R2**. State-changing local commands (`mv`, `sed -i`, `chmod`, `chown`) live in `r2_shell_commands` and are R2.
+
+**Subagent delegation is safe only under re-gating.** `task`/`delegate_subagent` are classified R1 (reversible local action) on the assumption — enforced in the orchestrator — that **every** tool call the subagent proposes is itself passed through `evaluate_tool_intent` with the same policy ceiling and allow-list. Any execution path that lets a delegated child invoke a tool without re-classification turns R1 delegation into a gate bypass; child-call re-gating is therefore a correctness requirement, not an optimization.
+
 **Code Reference:** [`will.py`](../safi_app/core/faculties/will.py), [`orchestrator.py#Phase5`](../safi_app/core/orchestrator.py)
-
----
-
-## Stage 2.1: Reflexion Retry
 
 Triggered by **Will Pass 3** (Spirit alignment violation, `ethical_violation` or `low_alignment_score`) and by a **correctable Pass 2 hard-gate failure** (`ethical_violation`, `grounding_violation`, or an in-scope draft-failure `scope_violation`; see Pass 2). The system attempts self-correction exactly once. Structural (Pass 1) failures and out-of-scope hard-gate failures do **not** reach this stage.
 

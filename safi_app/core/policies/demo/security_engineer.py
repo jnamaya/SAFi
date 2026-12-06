@@ -86,8 +86,12 @@ POLICY: Dict[str, Any] = {
             "patch", "question", "read", "task", "todowrite",
             "web_search", "webfetch", "websearch", "write",
         ],
-        "allow_sudo": True,
-        "max_tool_risk_class": "R3",
+        # Inspector profile: read/analyze/report only. No outbound network or
+        # publish rights (R3), no privileged R4 table — its job never needs
+        # them, and it reads the most sensitive material, so it gets the
+        # tightest ceiling plus full layer-2 netns isolation.
+        "allow_sudo": False,
+        "max_tool_risk_class": "R2",
         "forbidden_paths": [
             "/etc/shadow", ".ssh/id_", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
         ],

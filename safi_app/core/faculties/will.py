@@ -508,10 +508,22 @@ class WillGate:
         r2_substrings = [str(s).lower() for s in (rules.get("r2_substrings") or []) if s]
         r3_tools = {str(t).lower() for t in (rules.get("r3_tools") or []) if t}
         r3_prefixes = [str(p).lower() for p in (rules.get("r3_prefixes") or []) if p]
+        network_tools = {str(t).lower() for t in (rules.get("network_tools") or []) if t}
 
         r2_shell_re = _build_word_boundary_regex(list(rules.get("r2_shell_commands") or []))
         r0_shell_re = _build_word_boundary_regex(list(rules.get("r0_shell_commands") or []))
         r1_shell_override_re = _build_word_boundary_regex(list(rules.get("r1_shell_override_commands") or []))
+        r3_shell_re = _build_word_boundary_regex(list(rules.get("r3_shell_commands") or []))
+        # Network-capable commands (curl, git push, pip install, ...). Any
+        # shell command touching the network is R3 so the layer-2 sandbox can
+        # key egress off this classification (see safi_cli/tools.py handshake).
+        network_shell_re = _build_word_boundary_regex(list(rules.get("network_shell_commands") or []))
+        find_flags_re = re.compile(
+            r"(?:^|\s)("
+            + "|".join(re.escape(str(f)) for f in (rules.get("find_destructive_flags") or []))
+            + r")(?=\s|$)",
+            re.IGNORECASE,
+        ) if rules.get("find_destructive_flags") else None
 
 
         if lowered in file_path_tools:
@@ -584,6 +596,9 @@ class WillGate:
         if any(ext in lowered for ext in r3_prefixes) or lowered in r3_tools:
             return "R3", "External action with external side effects"
 
+        if lowered in network_tools:
+            return "R3", "Network-capable tool"
+
         if lowered in r1_tools:
             return "R1", "Reversible local modification"
 
@@ -601,8 +616,15 @@ class WillGate:
                 allow_sysadmin_etc_writes=allow_sysadmin_etc,
             ):
                 return "R4", "Forbidden destructive shell payload"
+            # Network check deliberately runs before the R2 destructive check:
+            # a compound command like "mv x && curl ..." is R3 (the higher
+            # class), so a lowered ceiling gates the network portion too.
+            if network_shell_re and network_shell_re.search(cmd):
+                return "R3", "Network-capable shell command"
             if (r2_shell_re and r2_shell_re.search(cmd)) or ">" in cmd:
                 return "R2", "Destructive shell command"
+            if r3_shell_re and r3_shell_re.search(cmd):
+                return "R3", "Package publishing/external side effects"
             segments = _split_shell_commands(cmd)
             all_segments_r0 = bool(segments) and all(
                 bool(r0_shell_re and r0_shell_re.search(" ".join(_unwrap_command_tokens(seg))))
@@ -612,6 +634,8 @@ class WillGate:
             if all_segments_r0 and not (
                 r1_shell_override_re and r1_shell_override_re.search(cmd)
             ):
+                if find_flags_re and find_flags_re.search(cmd):
+                    return "R1", "find with destructive action flags"
                 return "R0", "Read-only shell command"
             return "R1", "Shell execution"
 
