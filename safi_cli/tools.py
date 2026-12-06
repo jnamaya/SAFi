@@ -736,14 +736,6 @@ def _build_bwrap_command(
     home = Path.home().resolve()
     is_sysadmin = _is_sysadmin_agent(agent)
 
-    # Layer-2 egress isolation (the layer-1/layer-2 handshake). Non-sysadmin
-    # agents lose the network namespace unless the visible command string was
-    # classified as network-capable by layer 1 (curl, git push, pip install,
-    # ...). This closes the documented Linux/macOS asymmetry: ambient egress
-    # is gone, and `bash script.sh` runs network-less unless the command
-    # string itself was an R3 network event. Sysadmin keeps full network by
-    # design (identity/cloud-ops role). --unshare-net preserves loopback, so
-    # localhost services keep working.
     if not is_sysadmin and not _command_is_network_capable(cmd):
         bwrap_cmd.append("--unshare-net")
 
@@ -853,12 +845,6 @@ def _build_macos_sandbox_profile(
     rules: List[str] = [
         "(version 1)",
         "(allow default)",
-        # Layer-2 egress isolation handshake (macOS mirror of the bwrap
-        # --unshare-net logic). Non-sysadmin agents lose outbound network
-        # unless the visible command string was classified as a
-        # network-capable R3 event (curl, git push, pip install, ...).
-        # SBPL evaluates last-match-wins, so the SSH_AUTH_SOCK and localhost
-        # carve-outs below still take precedence for agent forwarding.
         *(
             []
             if (is_sysadmin or _command_is_network_capable(cmd))

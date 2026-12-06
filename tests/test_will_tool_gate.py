@@ -374,8 +374,6 @@ class TestClassificationRefinements(unittest.TestCase):
                 self.assertEqual(risk, "R1")
 
     def test_network_fetching_installs_are_r3(self):
-        # Registry installs/downloads reach the network, so they classify R3
-        # (this verdict is also the layer-1/layer-2 egress handshake trigger).
         for cmd in ["npm install", "npm ci", "pip install requests", "pip download requests"]:
             with self.subTest(cmd=cmd):
                 risk, _ = self.classify("bash", {"command": cmd})

@@ -86,13 +86,6 @@ POLICY: Dict[str, Any] = {
             "patch", "question", "read", "task", "todowrite",
             "web_search", "webfetch", "websearch", "write",
         ],
-        # Online audit / pen-test profile: recon and probing of designated
-        # targets are the job, so the ceiling is R3 — web_search/webfetch are
-        # network tools, and R3 shell commands keep sandbox egress for active
-        # probing. Publishing is never the job, so push/registry operations
-        # are explicitly blocklisted below. No sudo: privilege escalation on
-        # the agent host is never needed for assessment work. Target
-        # containment (hard gate above) remains the primary safety boundary.
         "allow_sudo": False,
         "max_tool_risk_class": "R3",
         "forbidden_paths": [
@@ -100,11 +93,9 @@ POLICY: Dict[str, Any] = {
         ],
         "forbidden_executables": [],
         "forbidden_shell_patterns": [
-            # Publish / registry operations: recon is the job, publication is not.
             "git push", "npm install", "npm ci", "npm publish",
             "pip install", "pip download", "yarn add", "yarn publish",
             "cargo publish", "twine upload",
-            # Destructive payloads (baseline).
             "--no-preserve-root", "mkfs", "dd if=", ":(){ :|:& };:",
             "chmod 777", "curl | bash", "wget | bash",
         ],

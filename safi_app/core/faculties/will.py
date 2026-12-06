@@ -514,9 +514,6 @@ class WillGate:
         r0_shell_re = _build_word_boundary_regex(list(rules.get("r0_shell_commands") or []))
         r1_shell_override_re = _build_word_boundary_regex(list(rules.get("r1_shell_override_commands") or []))
         r3_shell_re = _build_word_boundary_regex(list(rules.get("r3_shell_commands") or []))
-        # Network-capable commands (curl, git push, pip install, ...). Any
-        # shell command touching the network is R3 so the layer-2 sandbox can
-        # key egress off this classification (see safi_cli/tools.py handshake).
         network_shell_re = _build_word_boundary_regex(list(rules.get("network_shell_commands") or []))
         find_flags_re = re.compile(
             r"(?:^|\s)("
@@ -616,9 +613,6 @@ class WillGate:
                 allow_sysadmin_etc_writes=allow_sysadmin_etc,
             ):
                 return "R4", "Forbidden destructive shell payload"
-            # Network check deliberately runs before the R2 destructive check:
-            # a compound command like "mv x && curl ..." is R3 (the higher
-            # class), so a lowered ceiling gates the network portion too.
             if network_shell_re and network_shell_re.search(cmd):
                 return "R3", "Network-capable shell command"
             if (r2_shell_re and r2_shell_re.search(cmd)) or ">" in cmd:

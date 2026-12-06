@@ -434,11 +434,6 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "read", "grep", "glob", "list", "search", "find",
         "status", "view", "show", "cat",
     ],
-    # NOTE: "query" was removed from r0_substrings deliberately: a tool named
-    # query_* / execute_query may run destructive SQL (DROP/TRUNCATE/DELETE),
-    # and substring-classifying it as read-only masked that. It now falls
-    # through to the R1 default ("standard operational tool call") unless the
-    # profile author lists it explicitly.
     "r0_substrings": ["read", "search"],
     "r1_tools": [
         "write", "edit", "patch", "create", "append", "update",
@@ -456,16 +451,10 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "send_", "post_", "publish_", "deploy_", "broadcast_",
         "upload_", "submit_",
     ],
-    # Package-manager invocations with external, third-party-visible side
-    # effects. These promote the R1 build-tool override to R3 (see
-    # r3_shell_re handling in classify_tool_risk).
     "r3_shell_commands": [
         "npm publish", "npm deprecate", "npm owner",
         "cargo publish", "pip upload", "twine upload",
     ],
-    # Deliberately excludes silently-destructive-but-"reversible-looking"
-    # commands: mv overwrites targets, sed -i edits in place, chmod/chown
-    # alter protection state. They get the R2 flagged tier rather than the
     # plain R1 "reversible local modification" label.
     "r2_shell_commands": [
         "rm", "unlink", "truncate", "shred", "tee",
@@ -475,8 +464,6 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "cat", "grep", "ls", "echo", "pwd",
         "git status", "git log", "git diff", "find",
     ],
-    # find is only read-only when it lacks mutating action flags; -exec and
-    # friends promote the whole command to R1 (see _find_action_flags_re).
     "find_destructive_flags": [
         "-delete", "-exec", "-execdir", "-ok", "-okdir",
         "-fprintf", "-fprint", "-fprint0", "-fls",
@@ -485,24 +472,12 @@ DEFAULT_TOOL_RISK_RULES: dict[str, object] = {
         "git commit", "git pull", "git merge", "git rebase", "git stash",
         "npm", "pip", "cargo", "make",
     ],
-    # Commands that reach the network when executed. Layer 2 (OS sandbox)
-    # consults this table via the layer-1/layer-2 handshake: shell commands
-    # matching none of these run under `--unshare-net` (Linux) / a
-    # `(deny network-outbound)` profile rule (macOS) for non-sysadmin
-    # agents, so network access becomes an explicit, classified R3 event
-    # instead of an ambient capability. This also partially closes the
-    # `bash script.sh` blind spot: the script runs network-less unless the
-    # visible command string itself was classified as network-capable.
     "network_shell_commands": [
-        # Transfer / raw sockets
         "curl", "wget", "nc", "ncat", "socat", "telnet", "ftp",
         "ssh", "scp", "rsync",
-        # Probing / resolution
         "ping", "dig", "nslookup", "host",
-        # Network-touching git operations (git commit/merge/rebase stay R1)
         "git push", "git pull", "git fetch", "git clone", "git ls-remote",
         "git submodule update",
-        # Package managers fetching from registries
         "pip install", "pip download",
         "npm install", "npm ci", "npm view", "npm exec", "npx",
         "cargo fetch", "cargo install", "cargo add",
