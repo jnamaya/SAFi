@@ -283,7 +283,7 @@ export function openRiskClassificationModal(policy = null) {
             key: 'R1',
             name: 'Workspace Writes & Builds',
             pill: 'background:rgba(34,197,94,0.16);color:#16a34a;border:1px solid rgba(34,197,94,0.35)',
-            examples: 'write, edit, patch, create, append, update, task delegation; dev/build commands (git commit, git push, npm, pip, cargo, make).',
+            examples: 'write, edit, patch, create, append, update, task delegation; local build/test commands (git commit, npm run build, npm test, cargo, make).',
         },
         {
             key: 'R2',
@@ -297,7 +297,7 @@ export function openRiskClassificationModal(policy = null) {
             key: 'R3',
             name: 'External Actions & Deploys',
             pill: 'background:rgba(245,158,11,0.16);color:#d97706;border:1px solid rgba(245,158,11,0.35)',
-            examples: 'send_email, post_webhook, external_api; tools prefixed with send_, post_, publish_, deploy_, broadcast_.',
+            examples: 'send_email, post_webhook, external_api; tools prefixed with send_, post_, publish_, deploy_, broadcast_; network-capable shell commands (git push, npm install, npm ci, pip install, pip download), which also keep sandbox network access so they can reach their registry.',
         },
         {
             key: 'R4',
