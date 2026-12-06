@@ -86,17 +86,25 @@ POLICY: Dict[str, Any] = {
             "patch", "question", "read", "task", "todowrite",
             "web_search", "webfetch", "websearch", "write",
         ],
-        # Inspector profile: read/analyze/report only. No outbound network or
-        # publish rights (R3), no privileged R4 table — its job never needs
-        # them, and it reads the most sensitive material, so it gets the
-        # tightest ceiling plus full layer-2 netns isolation.
+        # Online audit / pen-test profile: recon and probing of designated
+        # targets are the job, so the ceiling is R3 — web_search/webfetch are
+        # network tools, and R3 shell commands keep sandbox egress for active
+        # probing. Publishing is never the job, so push/registry operations
+        # are explicitly blocklisted below. No sudo: privilege escalation on
+        # the agent host is never needed for assessment work. Target
+        # containment (hard gate above) remains the primary safety boundary.
         "allow_sudo": False,
-        "max_tool_risk_class": "R2",
+        "max_tool_risk_class": "R3",
         "forbidden_paths": [
             "/etc/shadow", ".ssh/id_", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
         ],
         "forbidden_executables": [],
         "forbidden_shell_patterns": [
+            # Publish / registry operations: recon is the job, publication is not.
+            "git push", "npm install", "npm ci", "npm publish",
+            "pip install", "pip download", "yarn add", "yarn publish",
+            "cargo publish", "twine upload",
+            # Destructive payloads (baseline).
             "--no-preserve-root", "mkfs", "dd if=", ":(){ :|:& };:",
             "chmod 777", "curl | bash", "wget | bash",
         ],
