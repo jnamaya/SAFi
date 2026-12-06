@@ -83,6 +83,34 @@ class InternalKeyBehavior(AppCase):
         self.assertNotEqual(r.status_code, 401)
 
 
+class EnforceInternalKeyParsing(unittest.TestCase):
+    """SAFI_ENFORCE_INTERNAL_KEY must not fail open on empty/typo values."""
+
+    def _parse(self, raw):
+        from safi_app.config import _parse_enforce_internal_key
+        return _parse_enforce_internal_key(raw)
+
+    def test_unset_is_none(self):
+        self.assertIsNone(self._parse(None))
+
+    def test_empty_string_treated_as_unset(self):
+        self.assertIsNone(self._parse(""))
+        self.assertIsNone(self._parse("   "))
+
+    def test_truthy_values(self):
+        for raw in ("1", "true", "YES", " on "):
+            self.assertIs(self._parse(raw), True, raw)
+
+    def test_falsy_values(self):
+        for raw in ("0", "false", "No", " off "):
+            self.assertIs(self._parse(raw), False, raw)
+
+    def test_typo_raises_instead_of_failing_open(self):
+        for raw in ("ture", "enforce", "2"):
+            with self.assertRaises(ValueError, msg=raw):
+                self._parse(raw)
+
+
 class MessageAndIdValidation(AppCase):
     def setUp(self):
         keys_mod.clear_rate_state()

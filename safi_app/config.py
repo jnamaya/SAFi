@@ -109,6 +109,32 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in ("1", "true", "yes")
 
 
+_TRUTHY = ("1", "true", "yes", "on")
+_FALSY = ("0", "false", "no", "off")
+
+
+def _parse_enforce_internal_key(raw: str | None) -> bool | None:
+    """Parse SAFI_ENFORCE_INTERNAL_KEY.
+
+    Returns None when unset or empty/whitespace (treated as unset, so
+    enforcement follows the configured-keys default instead of silently
+    disabling). Raises ValueError on unrecognized values so a typo like
+    "ture" fails loudly at boot instead of silently opening warn mode.
+    """
+    if raw is None or not raw.strip():
+        return None
+    value = raw.strip().lower()
+    if value in _TRUTHY:
+        return True
+    if value in _FALSY:
+        return False
+    raise ValueError(
+        f"SAFI_ENFORCE_INTERNAL_KEY has unrecognized value {raw!r}; "
+        f"expected one of {', '.join(_TRUTHY + _FALSY)} "
+        "(or leave unset/empty to follow the configured-keys default)."
+    )
+
+
 def _load_mcp_servers() -> dict:
     path = os.environ.get("MCP_SERVERS_JSON", "").strip()
     if not path:
@@ -221,11 +247,8 @@ class Config:
     SAFI_INTERNAL_KEYS = [k.strip() for k in
                           os.environ.get("SAFI_INTERNAL_KEYS", "").split(",")
                           if k.strip()]
-    _enforce_internal_raw = os.environ.get("SAFI_ENFORCE_INTERNAL_KEY")
-    SAFI_ENFORCE_INTERNAL_KEY = (
-        None
-        if _enforce_internal_raw is None
-        else _enforce_internal_raw.strip().lower() in ("1", "true", "yes")
+    SAFI_ENFORCE_INTERNAL_KEY = _parse_enforce_internal_key(
+        os.environ.get("SAFI_ENFORCE_INTERNAL_KEY")
     )
 
     TENANCY_MODE = _resolve_tenancy_mode(os.environ.get("SAFI_TENANCY_MODE", "single"))

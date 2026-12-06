@@ -89,6 +89,14 @@ def create_app():
             "SESSION_COOKIE_SECURE is disabled (WEB_BASE_URL=%s); session cookies may be sent over HTTP.",
             Config.WEB_BASE_URL,
         )
+    if Config.SAFI_ENFORCE_INTERNAL_KEY is False and Config.SAFI_INTERNAL_KEYS:
+        app.logger.warning(
+            "SECURITY: internal-key enforcement is DISABLED (SAFI_ENFORCE_INTERNAL_KEY "
+            "is falsy) while %d internal key(s) are configured — keyed endpoints are "
+            "serving anonymous requests in warn mode. Set SAFI_ENFORCE_INTERNAL_KEY=1 "
+            "once all proxies inject X-Internal-Key.",
+            len(Config.SAFI_INTERNAL_KEYS),
+        )
     if Config.ldap_configured() and (not Config.LDAP_STARTTLS or not Config.LDAP_TLS_VERIFY):
         app.logger.warning(
             "LDAP TLS protection is partially disabled (LDAP_STARTTLS=%s, LDAP_TLS_VERIFY=%s).",
