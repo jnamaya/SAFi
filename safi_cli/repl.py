@@ -1698,6 +1698,10 @@ def run_setup_wizard() -> tuple[str, str, Optional[str]]:
     chosen_agent = config.get_default_agent() or next(iter(AVAILABLE_AGENTS), "software_engineer")
     agent_title = AVAILABLE_AGENTS.get(chosen_agent, {}).get("title", chosen_agent)
 
+    if key_val:
+        config.save_agent_api_key(chosen_agent, key_val)
+    config.set_default_agent(chosen_agent)
+
     ui.console.print()
     ui.console.print(
         Panel(

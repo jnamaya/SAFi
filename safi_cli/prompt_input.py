@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
 import shutil
 import sys
 import time
-from typing import Callable, List, Optional, Tuple, Union
+
+log = logging.getLogger(__name__)
+from typing import Any, Callable, List, Optional, Tuple, Union
 
 
 from . import ui
@@ -283,7 +286,7 @@ def _prompt_text(agent_label: str) -> "FormattedText":
                 ("class:safi-dim", f"{elapsed_str}\n\n"),
             ])
     except Exception:
-        pass
+        log.debug("prompt toolbar: failed to render agent status", exc_info=True)
 
     fragments.extend(_top_divider_fragments(cols))
     fragments.extend([
@@ -310,7 +313,7 @@ def _bottom_divider_text() -> "FormattedText":
         prompt_q = scheduler.get_prompt_queue()
         queued_items = prompt_q.peek_all() if prompt_q else []
     except Exception:
-        pass
+        log.debug("prompt toolbar: failed to read scheduler state", exc_info=True)
 
     try:
         right_parts: List[tuple[str, str]] = []
@@ -397,7 +400,7 @@ def _bottom_divider_text() -> "FormattedText":
         fragments.extend(right_parts)
         return FormattedText(fragments)
     except Exception:
-        pass
+        log.debug("prompt toolbar: failed to compose right-hand fragments", exc_info=True)
 
     return FormattedText([("class:safi-divider", divider)])
 
@@ -442,6 +445,7 @@ def set_known_commands(commands) -> None:
             c for c in (commands or ()) if c and c.startswith("/")
         )
     except Exception:
+        log.debug("set_known_commands: invalid command iterable", exc_info=True)
         _COMMAND_VOCAB = frozenset()
 
 
@@ -449,25 +453,26 @@ class SafiCommandLexer(Lexer):
 
     def lex_document(self, document):
         lines = document.text.split("\n")
-        return lambda lineno: self._lex_line(lines, lineno)
+        fence_depths = self._precompute_fence_depths(lines)
+        return lambda lineno: self._lex_line(lines, lineno, fence_depths)
 
-    def _lex_line(self, lines, lineno):
+    @staticmethod
+    def _precompute_fence_depths(lines):
+        """Fence depth *before* each line, computed in one pass (O(n))."""
+        depths = []
+        depth = 0
+        for line in lines:
+            depths.append(depth)
+            depth += line.count("```")
+        return depths
+
+    def _lex_line(self, lines, lineno, fence_depths):
         line = lines[lineno] if 0 <= lineno < len(lines) else ""
         if lineno == 0:
             return self._lex_command_line(line)
-        if self._in_fence(lines, lineno):
+        if lineno < len(fence_depths) and fence_depths[lineno] % 2 == 1:
             return [("class:safi-fence", line)] if line else [("", "")]
         return [("", line)]
-
-    @staticmethod
-    def _in_fence(lines, lineno):
-        line = lines[lineno] if 0 <= lineno < len(lines) else ""
-        if "```" in line:
-            return True
-        depth = 0
-        for prev in lines[:lineno]:
-            depth += prev.count("```")
-        return depth % 2 == 1
 
     @staticmethod
     def _lex_command_line(line):

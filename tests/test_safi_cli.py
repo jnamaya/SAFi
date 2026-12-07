@@ -144,7 +144,11 @@ class TestSafiCliTools(unittest.TestCase):
 
 class TestSafiCliConfig(unittest.TestCase):
     def test_resolve_api_url_default(self):
-        url = config.resolve_api_url(None)
+        # resolve_api_url(None) raises SystemExit when no URL is configured
+        # (backend-as-source-of-truth, commit adf80af); the appliance default
+        # only applies when is_appliance() is true.
+        with patch("safi_cli.config.is_appliance", return_value=True):
+            url = config.resolve_api_url(None)
         self.assertTrue(url.startswith("http"))
 
     def test_session_id_is_stable_for_same_root(self):
