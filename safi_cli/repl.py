@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 try:
     import readline
@@ -623,13 +623,72 @@ SLASH_COMMANDS = [
     "/quit",
 ]
 
+_SLASH_DESCRIPTIONS = {
+    "/agents": "list available agent roles",
+    "/agent": "switch agent role",
+    "/models": "list available models",
+    "/model": "switch model",
+    "/memory": "conversation memory (compress/show/clear/status/view)",
+    "/compress": "compress conversation history",
+    "/skills": "list available skills",
+    "/audit": "view governance audit trail",
+    "/ledger": "view governance ledger",
+    "/new": "start a fresh session",
+    "/clear": "clear screen or conversation",
+    "/reset": "reset current conversation",
+    "/config": "view or edit configuration",
+    "/keys": "manage API keys",
+    "/usage": "view token usage",
+    "/last": "show last tool result by name",
+    "/compact-ui": "toggle compact UI mode",
+    "/schedule": "create or manage a schedule",
+    "/tasks": "view scheduled and running tasks",
+    "/schedules": "list all scheduled jobs",
+    "/queue": "view the prompt queue",
+    "/update": "check for CLI updates",
+    "/sessions": "list conversations",
+    "/setup-key": "set up an SSH key on a target",
+    "/ssh-key": "manage SSH keys on a target",
+    "/setup-cloud": "set up a cloud provider",
+    "/cloud": "manage cloud resources",
+    "/cloud-status": "show cloud provider status",
+    "/help": "show help",
+    "/exit": "exit the CLI",
+    "/quit": "exit the CLI",
+}
+
+
+def _with_descriptions(values: List[str]) -> List[Union[str, Tuple[str, str]]]:
+    exact = []
+    seen = set()
+    for v in values:
+        if v not in seen:
+            seen.add(v)
+            if v in _SLASH_DESCRIPTIONS:
+                exact.append((v, _SLASH_DESCRIPTIONS[v]))
+            else:
+                exact.append(v)
+    return exact
+
+
+def _known_command_vocab(workspace_root: Optional[Path] = None) -> List[str]:
+    vocab = list(SLASH_COMMANDS)
+    if workspace_root:
+        try:
+            from .skills import discover_skills
+            vocab.extend(f"/{s}" for s in discover_skills(workspace_root).keys())
+        except Exception as exc:
+            logger.debug("Skill discovery for lexer vocab failed: %s", exc)
+    return vocab
+
 
 def _compute_completions(
     line: str,
     text: str,
     client: Optional[SafiClient] = None,
     workspace_root: Optional[Path] = None,
-) -> List[str]:
+    agent: Optional[str] = None,
+) -> List[Union[str, Tuple[str, str]]]:
     line_clean = line.lstrip()
 
     if line_clean.startswith("/"):
@@ -647,7 +706,7 @@ def _compute_completions(
                     logger.debug("Skill discovery for completion failed: %s", exc)
             exact = [c for c in commands if c.startswith(text)]
             sub = [c for c in commands if text.lower() in c.lower() and c not in exact]
-            return exact + sub
+            return _with_descriptions(exact + sub)
 
         cmd = tokens[0].lower() if tokens else ""
 
@@ -661,25 +720,64 @@ def _compute_completions(
             agent_keys = list(AVAILABLE_AGENTS.keys())
             exact = [k for k in agent_keys if k.startswith(text)]
             sub = [k for k in agent_keys if text.lower() in k.lower() and k not in exact]
-            return exact + sub
+            results: List[Union[str, Tuple[str, str]]] = []
+            for k in exact + sub:
+                info = AVAILABLE_AGENTS.get(k) or {}
+                title = info.get("title") or info.get("description") or ""
+                results.append((k, title) if title else k)
+            return results
 
         if cmd in ("/model", "/models"):
-            model_ids = [m["id"] for m in agent_registry.AVAILABLE_MODELS if "id" in m]
+            models = agent_registry.AVAILABLE_MODELS
+            model_ids = [m["id"] for m in models if "id" in m]
             exact = [m for m in model_ids if m.startswith(text)]
             sub = [m for m in model_ids if text.lower() in m.lower() and m not in exact]
-            return exact + sub
+            results = []
+            for m_id in exact + sub:
+                info = next((m for m in models if m.get("id") == m_id), None) or {}
+                label = info.get("label") or ""
+                provider = info.get("provider") or ""
+                desc = " — ".join(p for p in (label, provider) if p)
+                results.append((m_id, desc) if desc else m_id)
+            return results
 
         if cmd in ("/memory", "/compress", "/compact", "/summarize"):
+            subcommand_descriptions = {
+                "compress": "compress conversation history into a summary",
+                "show": "show stored conversation memory",
+                "view": "view stored conversation memory",
+                "clear": "clear stored conversation memory",
+                "status": "show memory usage status",
+            }
             subcommands = ["compress", "show", "clear", "status", "view"]
-            return [sc for sc in subcommands if sc.startswith(text)]
+            return [
+                (sc, subcommand_descriptions[sc]) if sc in subcommand_descriptions else sc
+                for sc in subcommands
+                if sc.startswith(text)
+            ]
 
         if cmd in ("/last", "/last-result"):
             avail = tools.get_tools_for_agent(agent) or tools.TOOL_SCHEMAS
             tool_names = [t["function"]["name"] for t in avail]
-            return [n for n in tool_names if n.startswith(text)]
+            exact = [n for n in tool_names if n.startswith(text)]
+            sub = [n for n in tool_names if text.lower() in n.lower() and n not in exact]
+            results = []
+            for name in exact + sub:
+                info = next((t for t in avail if t["function"]["name"] == name), None)
+                desc = (info or {}).get("function", {}).get("description") or ""
+                desc = desc.split("\n")[0].strip()
+                if len(desc) > 60:
+                    desc = desc[:57].rstrip() + "..."
+                results.append((name, desc) if desc else name)
+            return results
 
         if cmd == "/clear":
-            return [sc for sc in ["screen", "all"] if sc.startswith(text)]
+            clear_descriptions = {"screen": "clear the terminal screen", "all": "clear screen and conversation"}
+            return [
+                (sc, clear_descriptions[sc]) if sc in clear_descriptions else sc
+                for sc in ["screen", "all"]
+                if sc.startswith(text)
+            ]
 
         return []
 
@@ -704,17 +802,22 @@ def _compute_completions(
 
 _RICH_COMPLETION_CLIENT: Optional[SafiClient] = None
 _RICH_COMPLETION_ROOT: Optional[Path] = None
+_RICH_COMPLETION_AGENT: Optional[str] = None
 
 
-def _rich_completions(line: str, text: str) -> List[str]:
+def _rich_completions(line: str, text: str) -> List[Union[str, Tuple[str, str]]]:
     try:
-        return _compute_completions(line, text, _RICH_COMPLETION_CLIENT, _RICH_COMPLETION_ROOT)
+        return _compute_completions(line, text, _RICH_COMPLETION_CLIENT, _RICH_COMPLETION_ROOT, _RICH_COMPLETION_AGENT)
     except Exception as exc:
         logger.debug("Rich completion failed: %s", exc)
         return []
 
 
-def setup_readline_completer(client: Optional[SafiClient] = None, workspace_root: Optional[Path] = None):
+def setup_readline_completer(
+    client: Optional[SafiClient] = None,
+    workspace_root: Optional[Path] = None,
+    agent: Optional[str] = None,
+):
     if not readline:
         return
 
@@ -746,7 +849,15 @@ def setup_readline_completer(client: Optional[SafiClient] = None, workspace_root
         if state == 0:
             try:
                 line = readline.get_line_buffer()
-                cached = _compute_completions(line, text, client, workspace_root)
+                matches = _compute_completions(line, text, client, workspace_root, agent)
+                flattened: List[str] = []
+                seen: set = set()
+                for m in matches:
+                    match_text = m[0] if isinstance(m, tuple) else m
+                    if match_text and match_text not in seen:
+                        seen.add(match_text)
+                        flattened.append(match_text)
+                cached = flattened
             except Exception as exc:
                 logger.debug("Completion computation failed: %s", exc)
                 cached = []
@@ -796,16 +907,19 @@ def interactive_repl(
     hist_file = str(config.get_agent_history_file(current_agent))
 
     if readline:
-        setup_readline_completer(client, workspace_root)
+        setup_readline_completer(client, workspace_root, agent=current_agent)
         if not rich_input and os.path.exists(hist_file):
             try:
                 readline.read_history_file(hist_file)
             except OSError:
                 pass
 
-    global _RICH_COMPLETION_CLIENT, _RICH_COMPLETION_ROOT
+    global _RICH_COMPLETION_CLIENT, _RICH_COMPLETION_ROOT, _RICH_COMPLETION_AGENT
     _RICH_COMPLETION_CLIENT = client
     _RICH_COMPLETION_ROOT = workspace_root
+    _RICH_COMPLETION_AGENT = current_agent
+
+    prompt_input.set_known_commands(_known_command_vocab(workspace_root))
 
     current_conv = conversation_id
     cancel_event = threading.Event()

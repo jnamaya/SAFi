@@ -131,7 +131,8 @@ def test_composer_dividers_and_styling(monkeypatch, tmp_path):
     continuation = pt._continuation(25, 1, False)
     cont_text = "".join(token[1] for token in continuation)
     assert "…" not in cont_text
-    assert cont_text == " " * 25
+    assert cont_text.startswith("└─ ")
+    assert len(cont_text) == 25
 
 
 def test_print_user_prompt_no_username(monkeypatch):
@@ -147,3 +148,73 @@ def test_print_user_prompt_no_username(monkeypatch):
     assert "    second line of prompt" in val
     assert "Alice" not in val
     assert "You" not in val
+
+
+def test_set_known_commands_filters_slash_tokens():
+    pt = _pt()
+    pt.set_known_commands(["/agents", "not-a-command", "", "/memory", None])
+    assert "/agents" in pt._COMMAND_VOCAB
+    assert "/memory" in pt._COMMAND_VOCAB
+    assert "not-a-command" not in pt._COMMAND_VOCAB
+    pt.set_known_commands(None)
+    assert pt._COMMAND_VOCAB == frozenset()
+
+
+def test_command_lexer_highlights_known_and_unknown():
+    pt = _pt()
+    pt.set_known_commands(["/agents", "/memory"])
+
+    class Doc:
+        text = "/agents list\nplain line\n```py\ncode\n```\n/typo arg"
+
+    lexer = pt.SafiCommandLexer()
+    frags = []
+    for lineno in range(6):
+        frags.append(lexer.lex_document(Doc())(lineno))
+
+    first = frags[0]
+    assert any(cls == "class:safi-cmd-known" and txt == "/agents" for cls, txt in first)
+    assert frags[1] == [("", "plain line")]
+    assert frags[2] == [("class:safi-fence", "```py")]
+    assert frags[3] == [("class:safi-fence", "code")]
+    assert frags[4] == [("class:safi-fence", "```")]
+    assert frags[5] == [("", "/typo arg")]
+
+    unknown = lexer._lex_command_line("/typo arg")
+    assert any(cls == "class:safi-cmd-unknown" and txt == "/typo" for cls, txt in unknown)
+
+
+def test_command_autosuggest_scoped_to_commands():
+    pt = _pt()
+    pt.set_known_commands(["/agents", "/audit"])
+
+    class Buffer:
+        pass
+
+    class Doc:
+        def __init__(self, text):
+            self.text = text
+
+    suggester = pt.CommandAutoSuggest(fallback=None)
+
+    sugg = suggester.get_suggestion(Buffer(), Doc("/ag"))
+    assert sugg is not None and sugg.text == "ents"
+
+    assert suggester.get_suggestion(Buffer(), Doc("/agents")) is None
+    assert suggester.get_suggestion(Buffer(), Doc("/agents ")) is None
+    assert suggester.get_suggestion(Buffer(), Doc("hello /ag")) is None
+    assert suggester.get_suggestion(Buffer(), Doc("hello wor")) is None
+
+
+def test_continuation_renders_marker():
+    pt = _pt()
+    cont = pt._continuation(40, 1, False)
+    text = "".join(token[1] for token in cont)
+    assert text.startswith("└─ ")
+    assert len(text) == 40
+
+    soft = pt._continuation(40, 1, True)
+    assert "".join(token[1] for token in soft) == " " * 40
+
+    tiny = pt._continuation(2, 1, False)
+    assert "".join(token[1] for token in tiny) == " " * 2

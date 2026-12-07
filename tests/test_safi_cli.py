@@ -1322,19 +1322,29 @@ class TestSafiSubagentDelegation(unittest.TestCase):
 
     def test_readline_auto_completion(self):
         from safi_cli.main import _compute_completions, setup_readline_completer
+
+        def texts(matches):
+            return [m[0] if isinstance(m, tuple) else m for m in matches]
+
+        def metas(matches):
+            return {m[0]: m[1] for m in matches if isinstance(m, tuple)}
+
         cmd_matches = _compute_completions("/ag", "/ag")
-        self.assertIn("/agent", cmd_matches)
-        self.assertIn("/agents", cmd_matches)
+        self.assertIn("/agent", texts(cmd_matches))
+        self.assertIn("/agents", texts(cmd_matches))
+        cmd_metas = metas(cmd_matches)
+        self.assertTrue(cmd_metas.get("/agent"))
+        self.assertTrue(cmd_metas.get("/agents"))
 
-        agent_matches = _compute_completions("/agents fid", "fid")
-        self.assertEqual(agent_matches, ["fiduciary"])
+        agent_matches = _compute_completions("/agents sys", "sys")
+        self.assertEqual(texts(agent_matches), ["sysadmin"])
 
-        agent_matches_singular = _compute_completions("/agent fid", "fid")
-        self.assertEqual(agent_matches_singular, ["fiduciary"])
+        agent_matches_singular = _compute_completions("/agent sys", "sys")
+        self.assertEqual(texts(agent_matches_singular), ["sysadmin"])
 
         all_agents = _compute_completions("/agents ", "")
-        self.assertIn("software_engineer", all_agents)
-        self.assertIn("fiduciary", all_agents)
+        self.assertIn("software_engineer", texts(all_agents))
+        self.assertIn("sysadmin", texts(all_agents))
 
         import safi_cli.agent_registry as agent_registry
         agent_registry.AVAILABLE_MODELS = [
@@ -1342,13 +1352,19 @@ class TestSafiSubagentDelegation(unittest.TestCase):
             {"id": "gpt-4o", "label": "GPT-4o", "provider": "OpenAI"},
         ]
         model_matches = _compute_completions("/model claud", "claud")
-        self.assertTrue(any("claude" in m for m in model_matches))
-        self.assertIn("claude-haiku-5-5", model_matches)
+        self.assertTrue(any("claude" in m for m in texts(model_matches)))
+        self.assertIn("claude-haiku-5-5", texts(model_matches))
 
         mem_matches = _compute_completions("/memory comp", "comp")
-        self.assertEqual(mem_matches, ["compress"])
+        self.assertEqual(texts(mem_matches), ["compress"])
+        self.assertIsInstance(mem_matches[0], tuple)
+        self.assertTrue(metas(mem_matches).get("compress"))
         comp_matches = _compute_completions("/compress sh", "sh")
-        self.assertEqual(comp_matches, ["show"])
+        self.assertEqual(texts(comp_matches), ["show"])
+
+        clear_matches = _compute_completions("/clear a", "a")
+        self.assertEqual(texts(clear_matches), ["all"])
+        self.assertTrue(metas(clear_matches).get("all"))
 
         setup_readline_completer()
 

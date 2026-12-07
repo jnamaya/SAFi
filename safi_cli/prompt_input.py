@@ -6,7 +6,7 @@ import re
 import shutil
 import sys
 import time
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple, Union
 
 
 from . import ui
@@ -14,8 +14,9 @@ from . import ui
 try:
     from prompt_toolkit import PromptSession
     from prompt_toolkit.patch_stdout import patch_stdout
-    from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+    from prompt_toolkit.auto_suggest import AutoSuggest, AutoSuggestFromHistory, Suggestion
     from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.lexers import Lexer
     from prompt_toolkit.filters import is_done, to_filter
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.history import FileHistory, InMemoryHistory
@@ -45,6 +46,17 @@ except Exception:
     class InMemoryHistory:
         pass
 
+    class Lexer:
+        pass
+
+    class AutoSuggest:
+        pass
+
+    class Suggestion:
+
+        def __init__(self, text: str) -> None:
+            self.text = text
+
 try:
     import readline
 except ImportError:
@@ -54,7 +66,8 @@ except ImportError:
         readline = None
 
 
-CompletionsFn = Callable[[str, str], List[str]]
+MatchSpec = Union[str, Tuple[str, str]]
+CompletionsFn = Callable[[str, str], List[MatchSpec]]
 
 
 def using_prompt_toolkit() -> bool:
@@ -174,6 +187,10 @@ def _prompt_style():
             "safi-dim": "#64748b",
             "safi-spinner": f"bold {ui.COLOR_BRAND_400}",
             "safi-step": "#94a3b8" if not ui.IS_LIGHT_THEME else "#475569",
+            "safi-cmd-known": f"bold {ui.COLOR_PROMPT_BRAND}",
+            "safi-cmd-unknown": "#f59e0b" if not ui.IS_LIGHT_THEME else "#b45309",
+            "safi-cont-marker": "#475569" if not ui.IS_LIGHT_THEME else "#94a3b8",
+            "safi-fence": "bg:#0f172a" if not ui.IS_LIGHT_THEME else "bg:#f1f5f9",
             "": "",
             "auto-suggest": f"{ui.COLOR_PROMPT_AGENT} italic",
             "bottom-toolbar": f"noinherit {ui.COLOR_PROMPT_DIVIDER}",
@@ -415,8 +432,102 @@ class SafiPromptSession(_SessionBase):
         return layout
 
 
+_COMMAND_VOCAB: frozenset = frozenset()
+
+
+def set_known_commands(commands) -> None:
+    global _COMMAND_VOCAB
+    try:
+        _COMMAND_VOCAB = frozenset(
+            c for c in (commands or ()) if c and c.startswith("/")
+        )
+    except Exception:
+        _COMMAND_VOCAB = frozenset()
+
+
+class SafiCommandLexer(Lexer):
+
+    def lex_document(self, document):
+        lines = document.text.split("\n")
+        return lambda lineno: self._lex_line(lines, lineno)
+
+    def _lex_line(self, lines, lineno):
+        line = lines[lineno] if 0 <= lineno < len(lines) else ""
+        if lineno == 0:
+            return self._lex_command_line(line)
+        if self._in_fence(lines, lineno):
+            return [("class:safi-fence", line)] if line else [("", "")]
+        return [("", line)]
+
+    @staticmethod
+    def _in_fence(lines, lineno):
+        line = lines[lineno] if 0 <= lineno < len(lines) else ""
+        if "```" in line:
+            return True
+        depth = 0
+        for prev in lines[:lineno]:
+            depth += prev.count("```")
+        return depth % 2 == 1
+
+    @staticmethod
+    def _lex_command_line(line):
+        stripped = line.lstrip()
+        fragments = []
+        margin_len = len(line) - len(stripped)
+        if margin_len:
+            fragments.append(("", line[:margin_len]))
+        if stripped.startswith("/"):
+            tokens = stripped.split()
+            token = tokens[0] if tokens else stripped
+            cls = (
+                "class:safi-cmd-known"
+                if token.lower() in _COMMAND_VOCAB
+                else "class:safi-cmd-unknown"
+            )
+            fragments.append((cls, token))
+            fragments.append(("", stripped[len(token):]))
+        else:
+            fragments.append(("", stripped))
+        return fragments
+
+
+class CommandAutoSuggest(AutoSuggest):
+
+    def __init__(self, fallback=None):
+        self._fallback = fallback or (
+            AutoSuggestFromHistory() if _HAS_PROMPT_TOOLKIT else None
+        )
+
+    def get_suggestion(self, buffer, document):
+        text = document.text
+        if "\n" in text:
+            return None
+        stripped = text.lstrip()
+        if not stripped.startswith("/"):
+            if self._fallback is not None:
+                try:
+                    return self._fallback.get_suggestion(buffer, document)
+                except Exception:
+                    return None
+            return None
+        tokens = stripped.split()
+        if len(tokens) > 1 or stripped.endswith(" "):
+            return None
+        token = tokens[0] if tokens else "/"
+        for cmd in sorted(_COMMAND_VOCAB):
+            if cmd.startswith(token.lower()) and cmd.lower() != token.lower():
+                return Suggestion(cmd[len(token):])
+        return None
+
+
 def _continuation(width: int, line_number: int, is_soft_wrap: bool) -> "FormattedText":
-    return FormattedText([("", " " * width)])
+    marker = "└─ "
+    if is_soft_wrap or width < len(marker):
+        return FormattedText([("", " " * width)])
+    return FormattedText([
+        ("class:safi-cont-marker", marker),
+        ("", " " * max(0, width - len(marker))),
+    ])
 
 
 class _CallbackCompleter(_CompleterBase):
@@ -431,8 +542,19 @@ class _CallbackCompleter(_CompleterBase):
             matches = self._fn(line, text) or []
         except Exception:
             matches = []
+        seen = set()
         for match in matches:
-            yield Completion(match, start_position=-len(text))
+            if isinstance(match, tuple):
+                match_text, description = match
+            else:
+                match_text, description = match, None
+            if not match_text or match_text in seen:
+                continue
+            seen.add(match_text)
+            if description:
+                yield Completion(match_text, start_position=-len(text), display_meta=description)
+            else:
+                yield Completion(match_text, start_position=-len(text))
 
 
 class _TrimmingHistory(FileHistory):
@@ -494,16 +616,19 @@ def _get_session(history_path: Optional[str]):
     if _SESSION is not None and _SESSION_HISTORY == history_path:
         return _SESSION
     history = _TrimmingHistory(history_path) if history_path else InMemoryHistory()
-    _SESSION = SafiPromptSession(
+    kwargs = dict(
         history=history,
         key_bindings=_prompt_key_bindings(),
         style=_prompt_style(),
         multiline=True,
         complete_while_typing=False,
-        auto_suggest=AutoSuggestFromHistory(),
+        auto_suggest=CommandAutoSuggest(),
         prompt_continuation=_continuation,
         erase_when_done=True,
     )
+    if _HAS_PROMPT_TOOLKIT:
+        kwargs["lexer"] = SafiCommandLexer()
+    _SESSION = SafiPromptSession(**kwargs)
     _SESSION_HISTORY = history_path
     _SESSION_COMPLETER_FN = None
     return _SESSION
