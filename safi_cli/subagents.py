@@ -120,7 +120,13 @@ def run_subagent_task(
                     })
                     continue
 
-                t_out = _execute_tool_with_live_status(t_name, t_args, workspace_root, agent=subagent_type)
+                t_out = _execute_tool_with_live_status(
+                    t_name,
+                    t_args,
+                    workspace_root,
+                    agent=subagent_type,
+                    allow_network=_resolve_proposal_allow_network(prop),
+                )
                 last_snippet = t_out[:200]
                 ui.print_subagent_step(subagent_type, t_name, t_args, t_out)
                 child_tool_results.append({
@@ -139,11 +145,22 @@ def run_subagent_task(
     return fallback_out
 
 
+def _resolve_proposal_allow_network(proposal: Dict[str, Any]) -> Optional[bool]:
+    explicit = proposal.get("allow_network")
+    if isinstance(explicit, bool):
+        return explicit
+    risk_class = str(proposal.get("risk_class") or "").strip().upper()
+    if risk_class in ("R0", "R1", "R2"):
+        return False
+    return None
+
+
 def _execute_tool_with_live_status(
     tool_name: str,
     args: Dict[str, Any],
     workspace_root: Path,
     agent: Optional[str] = None,
+    allow_network: Optional[bool] = None,
 ) -> str:
     stop_event = threading.Event()
     start_time = time.time()
@@ -170,7 +187,12 @@ def _execute_tool_with_live_status(
             t.start()
             try:
                 return tools.execute_tool(
-                    tool_name, args, workspace_root, agent=agent, on_output=_on_output
+                    tool_name,
+                    args,
+                    workspace_root,
+                    agent=agent,
+                    on_output=_on_output,
+                    allow_network=allow_network,
                 )
             finally:
                 stop_event.set()

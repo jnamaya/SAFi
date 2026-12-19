@@ -83,7 +83,7 @@ POLICY: Dict[str, Any] = {
         "allowed_tools": [
             "security_engineer_tools",
             "bash", "delete", "edit", "glob", "grep", "list",
-            "patch", "question", "read", "task", "todowrite",
+            "patch", "question", "read", "schedule_followup", "task", "todowrite",
             "web_search", "webfetch", "websearch", "write",
         ],
         "allow_sudo": False,

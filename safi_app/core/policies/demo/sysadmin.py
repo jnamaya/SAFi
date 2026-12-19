@@ -124,7 +124,7 @@ POLICY: Dict[str, Any] = {
         "allowed_tools": [
             "sysadmin_tools",
             "bash", "delete", "edit", "glob", "grep", "list",
-            "question", "read", "todowrite",
+            "question", "read", "schedule_followup", "todowrite",
             "web_search", "webfetch", "websearch", "write",
             "m365_admin", "azure_admin", "cloud_status",
         ],

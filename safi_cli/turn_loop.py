@@ -14,12 +14,14 @@ from .client import SafiClient, SafiClientError
 from .subagents import (
     MAX_SUBAGENTS_PER_TURN,
     _execute_tool_with_live_status,
+    _resolve_proposal_allow_network,
     run_subagent_task,
 )
 
 logger = logging.getLogger("safi.turn_loop")
 
 DEFAULT_MAX_STEPS = int(os.environ.get("SAFI_CLI_MAX_STEPS", "150"))
+MAX_CONSECUTIVE_BLOCKED_STEPS = int(os.environ.get("SAFI_CLI_MAX_CONSECUTIVE_BLOCKS", "3"))
 _last_turn_result: Optional[Dict[str, Any]] = None
 
 
@@ -159,7 +161,13 @@ def _handle_tool_proposal(
     if not allowed:
         result_str = f"Execution of '{tool_name}' was declined by the developer."
     else:
-        result_str = _execute_tool_with_live_status(tool_name, args, workspace_root, agent=agent)
+        result_str = _execute_tool_with_live_status(
+            tool_name,
+            args,
+            workspace_root,
+            agent=agent,
+            allow_network=_resolve_proposal_allow_network(proposal),
+        )
         is_err = ui._result_is_error(result_str)
         if not is_err and tool_name in ("write", "edit"):
             raw_path = str(args.get("path") or args.get("filePath") or args.get("file_path") or "").replace("\\", "/").strip("/")
@@ -203,6 +211,7 @@ def run_agent_turn(
         ui.print_user_prompt(prompt, agent=agent, user_name=user_name)
 
     resume_budget = 3
+    consecutive_blocked_steps = 0
 
     try:
         for step in range(max_steps):
@@ -398,6 +407,24 @@ def run_agent_turn(
                         tool_results=tool_results,
                         subagents_run_count=subagents_run_count,
                     )
+                proposals = batch if (isinstance(batch, list) and batch) else [res]
+                step_all_blocked = bool(proposals) and all(
+                    isinstance(p, dict)
+                    and str(p.get("willDecision") or p.get("decision") or "approve").lower()
+                    not in ("approve", "approved")
+                    for p in proposals
+                )
+                if step_all_blocked:
+                    consecutive_blocked_steps += 1
+                else:
+                    consecutive_blocked_steps = 0
+                if consecutive_blocked_steps >= MAX_CONSECUTIVE_BLOCKED_STEPS:
+                    ui.console.print(
+                        f"\n[yellow]Stopped turn: agent repeated blocked tool calls "
+                        f"{consecutive_blocked_steps} times in a row without progress.[/yellow]"
+                    )
+                    _last_turn_result = res
+                    return res
                 last_tr = tool_results[-1] if tool_results else {}
                 last_tname = last_tr.get("tool_name") or ""
                 last_tpath = str((last_tr.get("arguments") or {}).get("path") or "")

@@ -126,15 +126,23 @@ def set_reasoning_effort(level: Optional[str]) -> None:
     _REASONING_EFFORT = (level or "").strip().lower()
 
 
+def set_workspace_path(path: Optional[Union[str, os.PathLike]]) -> None:
+    global _WORKSPACE_PATH
+    _WORKSPACE_PATH = os.fspath(path).strip() if path else ""
+
+
 def read_prompt(
     agent_label: str,
     completions_fn: Optional[CompletionsFn] = None,
     history_path: Optional[str] = None,
     default: str = "",
     reasoning_effort: Optional[str] = None,
+    workspace_path: Optional[Union[str, os.PathLike]] = None,
 ) -> Optional[Any]:
     if reasoning_effort is not None:
         set_reasoning_effort(reasoning_effort)
+    if workspace_path is not None:
+        set_workspace_path(workspace_path)
     if using_prompt_toolkit():
         return _read_prompt_toolkit(agent_label, completions_fn, history_path, default=default)
     return _read_prompt_readline(agent_label)
@@ -146,6 +154,7 @@ _SESSION_COMPLETER_FN: Optional[CompletionsFn] = None
 _KEY_BINDINGS = None
 _STYLE = None
 _REASONING_EFFORT: str = ""
+_WORKSPACE_PATH: str = ""
 
 
 def _get_divider(cols: Optional[int] = None) -> str:
@@ -187,6 +196,7 @@ def _prompt_style():
             "safi-queued": "bold #34d399",
             "safi-reasoning-on": "bold #c084fc" if not ui.IS_LIGHT_THEME else "bold #7e22ce",
             "safi-reasoning-off": "#64748b",
+            "safi-workspace": "#94a3b8" if not ui.IS_LIGHT_THEME else "#475569",
             "safi-dim": "#64748b",
             "safi-spinner": f"bold {ui.COLOR_BRAND_400}",
             "safi-step": "#94a3b8" if not ui.IS_LIGHT_THEME else "#475569",
@@ -298,6 +308,26 @@ def _prompt_text(agent_label: str) -> "FormattedText":
     return FormattedText(fragments)
 
 
+def _format_workspace_path(path: str, max_len: int) -> str:
+    display = path.strip()
+    if not display or max_len <= 0:
+        return ""
+    try:
+        home = os.path.expanduser("~")
+        if home and home != "~":
+            if display == home:
+                display = "~"
+            elif display.startswith(home + os.sep):
+                display = "~" + display[len(home):]
+    except Exception:
+        pass
+    if len(display) <= max_len:
+        return display
+    if max_len <= 1:
+        return display[-max_len:]
+    return "…" + display[-(max_len - 1):]
+
+
 def _bottom_divider_text() -> "FormattedText":
     cols = _terminal_columns()
     divider = _get_divider(cols)
@@ -360,6 +390,22 @@ def _bottom_divider_text() -> "FormattedText":
             s_q_hint = " · /queue"
             right_parts.append(("class:safi-dim", s_q_hint))
             right_len += len(s_q_hint)
+
+        if _WORKSPACE_PATH:
+            ws_prefix = "workspace: "
+            ws_sep = " · "
+            min_left = 26 if queued_items else len(margin)
+            avail_ws = cols - right_len - min_left - len(ws_prefix) - len(ws_sep) - 2
+            if avail_ws >= 8:
+                ws_display = _format_workspace_path(_WORKSPACE_PATH, avail_ws)
+                if ws_display:
+                    ws_parts = [
+                        ("class:safi-dim", ws_prefix),
+                        ("class:safi-workspace", ws_display),
+                        ("class:safi-dim", ws_sep),
+                    ]
+                    right_parts = ws_parts + right_parts
+                    right_len += len(ws_prefix) + len(ws_display) + len(ws_sep)
 
         left_parts: List[tuple[str, str]] = []
         left_len = 0

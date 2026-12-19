@@ -134,7 +134,7 @@ POLICY: Dict[str, Any] = {
         "allowed_tools": [
             "software_engineer_tools",
             "bash", "agentic_coding", "coding_harness", "delete", "edit", "git_diff", "git_status",
-            "glob", "grep", "list", "lsp", "patch", "question", "read", "skill", "task", "todowrite",
+            "glob", "grep", "list", "lsp", "patch", "question", "read", "schedule_followup", "skill", "task", "todowrite",
             "web_search", "webfetch", "websearch", "write",
         ],
         "allow_sudo": False,

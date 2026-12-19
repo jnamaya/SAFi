@@ -135,6 +135,37 @@ def test_composer_dividers_and_styling(monkeypatch, tmp_path):
     assert len(cont_text) == 25
 
 
+def test_safi_prompt_session_bottom_toolbar_renders(monkeypatch, tmp_path):
+    pt = _pt()
+    _fresh_state(monkeypatch)
+    session = prompt_input._get_session(str(tmp_path / "hist"))
+    assert isinstance(session, prompt_input.SafiPromptSession)
+
+    layout = session._create_layout()
+
+    def find_divider_text(node):
+        control = getattr(node, "content", None)
+        fn = getattr(control, "get_text", None)
+        if callable(fn):
+            try:
+                fragments = fn()
+            except Exception:
+                fragments = []
+            text = "".join(tok[1] for tok in fragments)
+            if "─" in text:
+                return text
+        for child in getattr(node, "children", None) or []:
+            found = find_divider_text(child)
+            if found:
+                return found
+        inner = getattr(node, "content", None)
+        if inner is not None and inner is not node:
+            return find_divider_text(inner)
+        return None
+
+    assert find_divider_text(layout.container) is not None
+
+
 def test_print_user_prompt_no_username(monkeypatch):
     from io import StringIO
     from safi_cli import ui
@@ -218,3 +249,50 @@ def test_continuation_renders_marker():
 
     tiny = pt._continuation(2, 1, False)
     assert "".join(token[1] for token in tiny) == " " * 2
+
+
+def test_bottom_divider_shows_workspace_path_next_to_reasoning(monkeypatch, tmp_path):
+    pt = _pt()
+    _fresh_state(monkeypatch)
+    monkeypatch.setattr(pt, "_terminal_columns", lambda: 120)
+    monkeypatch.setattr(pt, "_REASONING_EFFORT", "high")
+    monkeypatch.setattr(pt, "_WORKSPACE_PATH", "")
+
+    pt.set_workspace_path(tmp_path)
+    toolbar = pt._bottom_divider_text()
+    text = "".join(token[1] for token in toolbar)
+    status_line = text.split("\n", 1)[1]
+    assert f"workspace: {tmp_path} · reasoning: high" in status_line
+    assert len(status_line) <= 120
+
+
+def test_workspace_path_shortens_home_and_truncates_when_narrow(monkeypatch):
+    pt = _pt()
+    _fresh_state(monkeypatch)
+    monkeypatch.setattr(pt.os.path, "expanduser", lambda p: "/home/alice" if p == "~" else p)
+
+    assert pt._format_workspace_path("/home/alice/projects/safi", 60) == "~/projects/safi"
+    assert pt._format_workspace_path("/home/alice", 60) == "~"
+
+    truncated = pt._format_workspace_path("/home/alice/very/deep/nested/workspace/safi", 18)
+    assert truncated.startswith("…")
+    assert len(truncated) == 18
+    assert truncated.endswith("safi")
+
+    # Very narrow terminal omits workspace gracefully rather than wrapping
+    monkeypatch.setattr(pt, "_terminal_columns", lambda: 30)
+    monkeypatch.setattr(pt, "_REASONING_EFFORT", "off")
+    monkeypatch.setattr(pt, "_WORKSPACE_PATH", "/home/alice/projects/safi")
+    toolbar = pt._bottom_divider_text()
+    status_line = "".join(token[1] for token in toolbar).split("\n", 1)[1]
+    assert "workspace:" not in status_line
+    assert "reasoning: off" in status_line
+
+
+def test_read_prompt_sets_workspace_path(monkeypatch, tmp_path):
+    _fresh_state(monkeypatch)
+    monkeypatch.setattr(prompt_input, "_WORKSPACE_PATH", "")
+    monkeypatch.setattr(prompt_input, "using_prompt_toolkit", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda _p: "hi")
+    assert prompt_input.read_prompt("dev", workspace_path=tmp_path) == "hi"
+    assert prompt_input._WORKSPACE_PATH == str(tmp_path)

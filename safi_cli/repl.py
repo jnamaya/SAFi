@@ -920,6 +920,7 @@ def interactive_repl(
     _RICH_COMPLETION_AGENT = current_agent
 
     prompt_input.set_known_commands(_known_command_vocab(workspace_root))
+    prompt_input.set_workspace_path(workspace_root)
 
     current_conv = conversation_id
     cancel_event = threading.Event()
@@ -1000,6 +1001,7 @@ def interactive_repl(
                     history_path=agent_hist_file if rich_input else None,
                     default=draft_text,
                     reasoning_effort=current_effort,
+                    workspace_path=workspace_root,
                 )
                 draft_text = ""
                 if raw_line is None:

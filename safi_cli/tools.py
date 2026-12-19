@@ -13,6 +13,34 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+try:
+    import resource as _resource
+except ImportError:
+    _resource = None  # type: ignore[assignment]
+
+_LIBC = None
+_PR_SET_DUMPABLE = 4
+if sys.platform.startswith("linux"):
+    try:
+        import ctypes as _ctypes
+        _LIBC = _ctypes.CDLL(None)
+    except Exception:
+        _LIBC = None
+
+
+def _harden_child_process() -> None:
+    """Apply pre-exec process hardening (disable core dumps / ptrace dumpability)."""
+    if _resource is not None:
+        try:
+            _resource.setrlimit(_resource.RLIMIT_CORE, (0, 0))
+        except Exception:
+            pass
+    if _LIBC is not None:
+        try:
+            _LIBC.prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0)
+        except Exception:
+            pass
+
 logger = logging.getLogger("safi.tools")
 
 BASH_IDLE_TIMEOUT_SYSADMIN = 120.0
@@ -227,6 +255,22 @@ SOFTWARE_ENGINEER_TOOL_SCHEMAS: List[Dict[str, Any]] = [
                     "staged": {"type": "boolean", "description": "If true, shows staged changes (--staged). Default false."},
                     "path": {"type": "string", "description": "Optional file or directory path relative to repository root."}
                 }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_followup",
+            "description": "Schedule an automatic one-shot follow-up check in safi-cli after a delay (e.g. '2m', '5m', '90s') so you automatically check back on a background build, test run, upgrade, or reboot. Never promise to 'check back later' without calling this tool.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "delay": {"type": "string", "description": "Delay before running the follow-up (e.g. '90s', '3m', '10m', '1h'). Minimum 15s, maximum 24h."},
+                    "instruction": {"type": "string", "description": "The exact follow-up check or task instruction to execute when the timer fires."},
+                    "label": {"type": "string", "description": "Optional short label shown in /schedules."}
+                },
+                "required": ["delay", "instruction"]
             }
         }
     }
@@ -450,6 +494,22 @@ SYSADMIN_TOOL_SCHEMAS: List[Dict[str, Any]] = [
                 "properties": {}
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_followup",
+            "description": "Schedule an automatic one-shot follow-up check in safi-cli after a delay (e.g. '2m', '5m', '90s') so you automatically check back on a background upgrade, reboot, or long-running service operation. Never promise to 'check back later' without calling this tool.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "delay": {"type": "string", "description": "Delay before running the follow-up (e.g. '90s', '3m', '10m', '1h'). Minimum 15s, maximum 24h."},
+                    "instruction": {"type": "string", "description": "The exact follow-up check or task instruction to execute when the timer fires."},
+                    "label": {"type": "string", "description": "Optional short label shown in /schedules."}
+                },
+                "required": ["delay", "instruction"]
+            }
+        }
     }
 ]
 
@@ -509,9 +569,55 @@ def _is_secret_name(name: str, agent: Optional[str] = None) -> bool:
         return not is_sysadmin
     if lower in FORBIDDEN_NAMES or any(lower.endswith(s) for s in FORBIDDEN_SUFFIXES):
         return True
+    if lower == "terraform.tfstate" or lower.startswith("terraform.tfstate."):
+        return True
     if lower.startswith(".env.") and not lower.endswith(ENV_TEMPLATE_SUFFIXES):
         return True
     return False
+
+
+_SECRET_WALK_SKIP_DIRS = frozenset({
+    ".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache",
+    ".pytest_cache", ".ruff_cache", "dist", "build", ".tox", ".eggs",
+})
+
+
+def _collect_workspace_secret_files(
+    workspace_root: Path,
+    agent: Optional[str] = None,
+) -> List[Path]:
+    """Collect regular secret files (and resolved secret targets of symlinks) under workspace_root."""
+    if _is_sysadmin_agent(agent):
+        return []
+    ws_resolved = workspace_root.resolve()
+    if not ws_resolved.is_dir():
+        return []
+    found: set[Path] = set()
+    try:
+        for dirpath, dirnames, filenames in os.walk(ws_resolved, followlinks=False):
+            dirnames[:] = [d for d in dirnames if d not in _SECRET_WALK_SKIP_DIRS]
+            for fname in filenames:
+                fpath = Path(dirpath) / fname
+                try:
+                    if fpath.is_symlink():
+                        target = fpath.resolve()
+                        target_in_forbidden_dir = any(
+                            part.lower() in FORBIDDEN_DIRS for part in target.parts
+                        )
+                        if (
+                            _is_secret_name(fname, agent=agent)
+                            or _is_secret_name(target.name, agent=agent)
+                            or target_in_forbidden_dir
+                        ):
+                            if target.is_file():
+                                found.add(target)
+                    elif fpath.is_file() and _is_secret_name(fname, agent=agent):
+                        found.add(fpath)
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    return sorted(found)
 
 
 def _safe_int(value: Any, default: int) -> int:
@@ -641,6 +747,33 @@ _BWRAP_WARNED: bool = False
 _NETWORK_HANDSHAKE_WARNED: bool = False
 
 
+_DEFAULT_NETWORK_SHELL_COMMANDS: tuple[str, ...] = (
+    "curl", "wget", "nc", "ncat", "socat", "telnet", "ftp",
+    "ssh", "scp", "rsync",
+    "ping", "dig", "nslookup", "host",
+    "git push", "git pull", "git fetch", "git clone", "git ls-remote",
+    "git submodule update",
+    "pip install", "pip download",
+    "npm install", "npm ci", "npm view", "npm exec", "npx",
+    "cargo fetch", "cargo install", "cargo add",
+    "gem install", "composer install",
+    "apt-get install", "apt-get update", "apt install", "apt update",
+    "brew install",
+)
+
+
+def _command_matches_any(cmd: str, commands: Any) -> bool:
+    """Word-boundary matcher mirroring safi_app.security_policy.command_matches_any."""
+    parts = [
+        r"\s+".join(re.escape(part) for part in str(c).strip().split())
+        for c in (commands or ())
+        if str(c or "").strip()
+    ]
+    if not parts:
+        return False
+    return re.search(rf"\b({'|'.join(parts)})\b", cmd, re.IGNORECASE) is not None
+
+
 def _command_is_network_capable(cmd: str) -> bool:
     """Layer-1/layer-2 handshake.
 
@@ -650,12 +783,10 @@ def _command_is_network_capable(cmd: str) -> bool:
     that case; everything else for non-sysadmin agents runs with egress
     removed (--unshare-net on Linux, (deny network-outbound) on macOS).
 
-    This mirrors WillGate.classify_tool_risk's word-boundary semantics via
-    security_policy.command_matches_any, keyed off the same network_shell_
-    commands table. If the security_policy module cannot be imported (broken
-    install, standalone safi_cli usage) we fail open — layer 1 would be
-    absent too, so refusing egress here would only produce confusing
-    connect-time failures with no policy layer to explain them.
+    Mirrors WillGate.classify_tool_risk's word-boundary semantics via
+    security_policy.command_matches_any when safi_app is importable, and
+    falls back to the built-in _DEFAULT_NETWORK_SHELL_COMMANDS table when
+    safi_cli is installed standalone (never failing open).
     """
     global _NETWORK_HANDSHAKE_WARNED
     try:
@@ -663,13 +794,32 @@ def _command_is_network_capable(cmd: str) -> bool:
     except Exception:
         if not _NETWORK_HANDSHAKE_WARNED:
             _NETWORK_HANDSHAKE_WARNED = True
-            logger.warning(
-                "safi_app.security_policy unavailable — network handshake "
-                "disabled; treating all shell commands as network-capable."
+            logger.debug(
+                "safi_app.security_policy unavailable — using built-in "
+                "network command table for sandbox egress gating."
             )
+        try:
+            return _command_matches_any(cmd, _DEFAULT_NETWORK_SHELL_COMMANDS)
+        except Exception:
+            return False
+    try:
+        commands = security_policy.DEFAULT_TOOL_RISK_RULES.get("network_shell_commands") or _DEFAULT_NETWORK_SHELL_COMMANDS
+        return security_policy.command_matches_any(cmd, commands)
+    except Exception:
+        return False
+
+
+def _should_allow_network(
+    cmd: str,
+    *,
+    is_sysadmin: bool,
+    allow_network: Optional[bool] = None,
+) -> bool:
+    if is_sysadmin:
         return True
-    commands = security_policy.DEFAULT_TOOL_RISK_RULES.get("network_shell_commands") or []
-    return security_policy.command_matches_any(cmd, commands)
+    if allow_network is not None:
+        return bool(allow_network)
+    return _command_is_network_capable(cmd)
 
 
 def _bwrap_usable(bwrap_path: str) -> bool:
@@ -699,6 +849,9 @@ def _build_bwrap_command(
     cmd: str,
     workspace_root: Path,
     agent: Optional[str] = None,
+    *,
+    env: Optional[Dict[str, str]] = None,
+    allow_network: Optional[bool] = None,
 ) -> Optional[List[str]]:
     global _BWRAP_WARNED
     bwrap_path = shutil.which("bwrap")
@@ -736,7 +889,14 @@ def _build_bwrap_command(
     home = Path.home().resolve()
     is_sysadmin = _is_sysadmin_agent(agent)
 
-    if not is_sysadmin and not _command_is_network_capable(cmd):
+    if not is_sysadmin:
+        bwrap_cmd.extend(["--cap-drop", "ALL"])
+        if env is not None:
+            bwrap_cmd.append("--clearenv")
+            for k, v in env.items():
+                bwrap_cmd.extend(["--setenv", str(k), str(v)])
+
+    if not _should_allow_network(cmd, is_sysadmin=is_sysadmin, allow_network=allow_network):
         bwrap_cmd.append("--unshare-net")
 
     if not is_sysadmin:
@@ -802,6 +962,10 @@ def _build_bwrap_command(
         "--chdir", ws,
     ])
 
+    if not is_sysadmin:
+        for secret_file in _collect_workspace_secret_files(ws_resolved, agent=agent):
+            bwrap_cmd.extend(["--ro-bind-try", "/dev/null", str(secret_file)])
+
     bwrap_cmd.extend(["bash", "-c", cmd])
     return bwrap_cmd
 
@@ -835,6 +999,8 @@ def _build_macos_sandbox_profile(
     workspace_root: Path,
     agent: Optional[str] = None,
     cmd: str = "",
+    *,
+    allow_network: Optional[bool] = None,
 ) -> str:
     ws_resolved = workspace_root.resolve()
     ws = str(ws_resolved)
@@ -847,7 +1013,7 @@ def _build_macos_sandbox_profile(
         "(allow default)",
         *(
             []
-            if (is_sysadmin or _command_is_network_capable(cmd))
+            if _should_allow_network(cmd, is_sysadmin=is_sysadmin, allow_network=allow_network)
             else ["(deny network-outbound)"]
         ),
         "(deny file-write*)",
@@ -916,6 +1082,17 @@ def _build_macos_sandbox_profile(
         for ssh_allow in ("known_hosts", "known_hosts.old", "config"):
             rules.append(f"(allow file-read-data (literal {_sb_quote(str(home / '.ssh' / ssh_allow))}))")
 
+        # Workspace secret masking (placed after workspace allow so Seatbelt last-match-wins denies reads).
+        ws_re = re.escape(ws)
+        for secret_file in _collect_workspace_secret_files(ws_resolved, agent=agent):
+            rules.append(f"(deny file-read* (literal {_sb_quote(str(secret_file))}))")
+        for pat in (
+            rf"^{ws_re}(/.+)?/\.env$",
+            rf"^{ws_re}(/.+)?/[^/]+\.(pem|key|p12|pfx|pkcs12|kdbx|jks)$",
+            rf"^{ws_re}(/.+)?/(secrets\.json|terraform\.tfstate(\.[^/]+)?)$",
+        ):
+            rules.append(f"(deny file-read* (regex #{_sb_quote(pat)}))")
+
     return "\n".join(rules)
 
 
@@ -923,16 +1100,18 @@ def _build_macos_sandbox_command(
     cmd: str,
     workspace_root: Path,
     agent: Optional[str] = None,
+    *,
+    allow_network: Optional[bool] = None,
 ) -> Optional[List[str]]:
     global _MACOS_SANDBOX_WARNED
-    sandbox_exec_path = shutil.which("sandbox-exec") or (
+    sandbox_exec_path = (
         "/usr/bin/sandbox-exec" if Path("/usr/bin/sandbox-exec").is_file() else None
     )
     if not sandbox_exec_path:
         if not _MACOS_SANDBOX_WARNED:
             _MACOS_SANDBOX_WARNED = True
             logger.warning(
-                "macOS sandbox-exec binary not found. Commands will execute unconfined on the host."
+                "macOS sandbox-exec binary not found at /usr/bin/sandbox-exec. Commands will execute unconfined on the host."
             )
         return None
     if not _macos_sandbox_usable(sandbox_exec_path):
@@ -943,7 +1122,9 @@ def _build_macos_sandbox_command(
             )
         return None
 
-    profile = _build_macos_sandbox_profile(workspace_root, agent=agent, cmd=cmd)
+    profile = _build_macos_sandbox_profile(
+        workspace_root, agent=agent, cmd=cmd, allow_network=allow_network
+    )
     return [sandbox_exec_path, "-p", profile, "/bin/bash", "-c", cmd]
 
 
@@ -953,6 +1134,7 @@ def execute_tool(
     workspace_root: Path,
     agent: Optional[str] = None,
     on_output: Optional[Callable[[str], None]] = None,
+    allow_network: Optional[bool] = None,
 ) -> str:
     try:
         if agent:
@@ -1319,7 +1501,9 @@ def execute_tool(
             allow_unsandboxed = os.environ.get("SAFI_ALLOW_UNSANDBOXED", "").strip().lower() in ("1", "true", "yes")
             sandbox_cmd: Optional[List[str]] = None
             if sys.platform == "darwin":
-                sandbox_cmd = _build_macos_sandbox_command(cmd, workspace_root, agent=agent)
+                sandbox_cmd = _build_macos_sandbox_command(
+                    cmd, workspace_root, agent=agent, allow_network=allow_network
+                )
                 if sandbox_cmd is None and not allow_unsandboxed:
                     return (
                         "Error: macOS sandbox-exec sandbox is unavailable on this host. "
@@ -1327,7 +1511,9 @@ def execute_tool(
                         "SAFI_ALLOW_UNSANDBOXED=1 to explicitly allow unsandboxed execution."
                     )
             elif sys.platform.startswith("linux"):
-                sandbox_cmd = _build_bwrap_command(cmd, workspace_root, agent=agent)
+                sandbox_cmd = _build_bwrap_command(
+                    cmd, workspace_root, agent=agent, env=clean_env, allow_network=allow_network
+                )
                 if sandbox_cmd is None and not allow_unsandboxed:
                     return (
                         "Error: Bubblewrap (bwrap) sandbox is unavailable on this Linux/WSL host. "
@@ -1341,18 +1527,20 @@ def execute_tool(
             last_progress_msg: Optional[str] = None
             started_at = time.monotonic()
             last_output_at = [started_at]
-            proc = subprocess.Popen(
-                popen_args,
-                shell=use_shell,
-                cwd=str(workspace_root),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                env=clean_env,
-                start_new_session=True,
-            )
+            popen_kwargs: Dict[str, Any] = {
+                "shell": use_shell,
+                "cwd": str(workspace_root),
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.STDOUT,
+                "text": True,
+                "bufsize": 1,
+                "env": clean_env,
+                "start_new_session": True,
+            }
+            if os.name == "posix":
+                popen_kwargs["preexec_fn"] = _harden_child_process
+            proc = subprocess.Popen(popen_args, **popen_kwargs)
 
             def _read_stdout() -> None:
                 nonlocal last_progress_msg
@@ -1539,6 +1727,45 @@ def execute_tool(
         elif name == "cloud_status":
             from . import cloud
             return cloud.execute_cloud_status()
+
+        elif name == "schedule_followup":
+            from . import scheduler
+            delay_raw = str(args.get("delay") or args.get("in") or args.get("after") or "").strip()
+            instruction = str(
+                args.get("instruction") or args.get("prompt") or args.get("task") or ""
+            ).strip()
+            label = str(args.get("label") or "").strip()
+            if not delay_raw:
+                return "Error: 'delay' parameter is required for schedule_followup (e.g. '3m', '90s')."
+            if not instruction:
+                return "Error: 'instruction' parameter is required for schedule_followup."
+            delay_sec = scheduler.parse_time_offset(delay_raw)
+            if delay_sec is None:
+                return f"Error: Could not parse delay '{delay_raw}'. Use formats like '30s', '3m', '1h'."
+            delay_sec = max(15.0, min(86400.0, delay_sec))
+            sched = scheduler.get_scheduler()
+            for existing in sched.list_active_tasks():
+                if (
+                    existing.status == "pending"
+                    and existing.prompt.strip().lower() == instruction.lower()
+                    and (existing.agent or "") == (agent or "")
+                ):
+                    rem = scheduler.format_remaining_time(existing.remaining_seconds)
+                    return (
+                        f"Follow-up already scheduled ({existing.id}, runs in {rem}): "
+                        f"'{existing.prompt}'. Cancel with /schedule cancel {existing.id}."
+                    )
+            task = sched.schedule_once(
+                delay_seconds=delay_sec,
+                prompt=instruction,
+                label=label,
+                agent=agent,
+            )
+            fmt_delay = scheduler.format_remaining_time(delay_sec)
+            return (
+                f"Scheduled automatic follow-up {task.id} in {fmt_delay}: '{task.prompt}'. "
+                f"(Runs automatically while this safi-cli session stays open; manage with /schedules or /schedule cancel {task.id}.)"
+            )
 
         else:
             return f"Unknown tool: '{name}'"
