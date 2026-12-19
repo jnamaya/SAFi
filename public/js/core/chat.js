@@ -723,7 +723,8 @@ function renderHistory(history, user, showModal, activeProfileData) {
             spirit_score: turn.spirit_score,
             spirit_scores_history: scoresHistory,
             final_output: turn.role === 'ai' ? turn.content : null,
-            message_id: turn.message_id
+            message_id: turn.message_id,
+            sources: turn.sources
         };
 
         const options = {};
@@ -1100,7 +1101,8 @@ export async function sendMessage(activeProfileData, user) {
             policy_version: initialResponse.policyVersion ?? null,
             profile_values: values,
             spirit_score: spiritScore,
-            audit_status: 'complete'
+            audit_status: 'complete',
+            sources: Array.isArray(initialResponse.sources) ? initialResponse.sources : []
         };
 
         await cache.addMessageToHistory(currentConversationId, aiMessageObject);
@@ -1117,6 +1119,7 @@ export async function sendMessage(activeProfileData, user) {
             final_output: mainAnswer,
             will_reason: initialResponse.willReason || null,
             is_redirect: initialResponse.isRedirect === true,
+            sources: Array.isArray(initialResponse.sources) ? initialResponse.sources : [],
             message_id: messageId
         };
 
@@ -1272,6 +1275,7 @@ async function fetchAndApplyAuditResult(messageId) {
             history[msgIndex] = {
                 ...history[msgIndex],
                 ...auditResult,
+                sources: Array.isArray(auditResult.sources) ? auditResult.sources : history[msgIndex].sources,
                 content: history[msgIndex].content,
                 conscience_ledger: parsedLedger,
                 audit_status: 'complete'

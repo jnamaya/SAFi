@@ -347,6 +347,10 @@ class MCPManager:
                 ("question", "Ask the user a question. Executed by the "
                              "coding-agent client, not by SAFi.",
                  {"question": {"type": "string"}}, ["question"]),
+                ("schedule_followup", "Schedule an automatic one-shot follow-up check in safi-cli "
+                                      "after a delay (e.g. '3m'). Executed by the client.",
+                 {"delay": {"type": "string"}, "instruction": {"type": "string"}, "label": {"type": "string"}},
+                 ["delay", "instruction"]),
                 ("m365_admin", "Govern and manage Microsoft 365 and Entra ID (Azure AD). Executed by the client.",
                  {"action": {"type": "string"}, "params": {"type": "object"}, "tenant": {"type": "string"}}, ["action"]),
                 ("azure_admin", "Govern and operate Azure cloud resources. Executed by the client.",
@@ -637,6 +641,12 @@ class MCPManager:
                         "label": "Ask User",
                         "description": "Ask the user a question (executed by the agent client).",
                         "icon": "help-circle"
+                    },
+                    {
+                        "name": "schedule_followup",
+                        "label": "Schedule Follow-Up",
+                        "description": "Schedule an automatic delayed follow-up check in safi-cli.",
+                        "icon": "clock"
                     },
                     {
                         "name": "m365_admin",

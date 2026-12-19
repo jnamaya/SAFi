@@ -76,7 +76,7 @@ class RedoOnTheAnswer(unittest.TestCase):
 class CopyOnThePrompt(unittest.TestCase):
 
     def test_it_is_unconditional(self):
-        user_branch = MSGS[MSGS.index("// User message: copy + optional retry"):]
+        user_branch = MSGS[MSGS.index("const rightMeta = document.createElement('div')"):]
         user_branch = user_branch[:user_branch.index("metaDiv.appendChild(rightMeta)")]
         self.assertIn("copyPromptBtn", user_branch)
         create_at = user_branch.index("document.createElement('button')")

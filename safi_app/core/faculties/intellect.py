@@ -50,19 +50,24 @@ def _rag_query(user_prompt: Any, recent_turns: str) -> Any:
     return f"{prompt}\n\n{tail}" if tail else prompt
 
 
-def _apply_context_budget(chunks: List[str], max_context_chars: int = 0) -> str:
+def _apply_context_budget(chunks: List[str], max_context_chars: int = 0,
+                          kept_indices: Optional[List[int]] = None) -> str:
     limit = max_context_chars
     if not limit:
+        if kept_indices is not None:
+            kept_indices.extend(range(len(chunks)))
         return "\n\n".join(chunks)
 
     kept: List[str] = []
     used = 0
-    for chunk in chunks:
+    for index, chunk in enumerate(chunks):
         cost = len(chunk) + 2
         if kept and used + cost > limit:
             break
         kept.append(chunk)
         used += cost
+        if kept_indices is not None:
+            kept_indices.append(index)
 
     dropped = len(chunks) - len(kept)
     if not dropped:
@@ -74,6 +79,34 @@ def _apply_context_budget(chunks: List[str], max_context_chars: int = 0) -> str:
         f"INCOMPLETE. Do not present it as the full passage, and do not fill the gap "
         f"from memory — state plainly that only part of the passage was retrieved.]"
     )
+
+
+_MAX_SOURCE_CHARS = 600
+
+
+def _clip_source_text(value: Any) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) > _MAX_SOURCE_CHARS:
+        text = text[:_MAX_SOURCE_CHARS].rstrip() + "…"
+    return text
+
+
+def _document_source(doc: Dict[str, Any]) -> Dict[str, Any]:
+    label = str(
+        doc.get("title")
+        or doc.get("reference")
+        or doc.get("source")
+        or doc.get("filename")
+        or doc.get("document_id")
+        or "document"
+    )
+    return {
+        "kind": "document",
+        "title": label[:200],
+        "document_id": str(doc.get("document_id") or "")[:200],
+        "chunk_id": str(doc.get("chunk_id") or "")[:200],
+        "excerpt": _clip_source_text(doc.get("text_chunk")),
+    }
 
 
 def normalize_tool_calls(tool_calls: Any) -> List[Dict[str, Any]]:
@@ -119,6 +152,7 @@ class IntellectEngine:
         self.mcp_manager = mcp_manager
         self.max_context_chars = max_context_chars
         self.retriever = retriever
+        self.last_sources: List[Dict[str, Any]] = []
 
     async def generate(
         self,
@@ -136,9 +170,13 @@ class IntellectEngine:
         precomputed_retrieved_context: Optional[str] = None,
         tools_override: Optional[List[Dict[str, Any]]] = None,
         tool_results_supplied: int = 0,
+        sources_out: Optional[List[Dict[str, Any]]] = None,
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str]]:
 
         self.last_error = None
+        self.last_sources = []
+        if sources_out is None:
+            sources_out = self.last_sources
 
         if tools_override is not None:
             tools: List[Dict[str, Any]] = list(tools_override)
@@ -170,15 +208,20 @@ class IntellectEngine:
                 if retrieved_docs:
                     format_string = self.profile.get("rag_format_string") or "{text_chunk}"
                     formatted_chunks = []
+                    first_source = len(sources_out)
                     for doc in retrieved_docs:
+                        if isinstance(doc, dict):
+                            sources_out.append(_document_source(doc))
                         try:
                             formatted_chunks.append(format_string.format(**doc))
                         except KeyError:
                             if "text_chunk" in doc:
                                 formatted_chunks.append(doc["text_chunk"])
+                    kept: List[int] = []
                     retrieved_context_string = _apply_context_budget(
-                        formatted_chunks, self.max_context_chars
+                        formatted_chunks, self.max_context_chars, kept
                     )
+                    del sources_out[first_source + len(kept):]
                 else:
                     retrieved_context_string = "[NO DOCUMENTS FOUND]"
 

@@ -3,11 +3,13 @@ import * as ui from './ui.js';
 import * as api from '../core/api.js';
 import { getAvatarForProfile } from './ui-auth-sidebar.js';
 import { playSpeech } from '../services/tts-audio.js';
-import { iconPlay } from './ui-render-constants.js';
+import { iconPlay, iconSources } from './ui-render-constants.js';
+import { renderDiagramsIn } from './ui-diagrams.js';
 import { getActiveModelLabel, getActiveModel, markModelActive, isPublicDemoUi } from './ui-model-selector.js';
 
 const iconCopy = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>`;
 const iconCheck = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`;
+const iconWrap = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h7"></path></svg>`;
 const iconShield = `<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>`;
 const iconRetry = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>`;
 const iconDots = `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/></svg>`;
@@ -207,8 +209,20 @@ renderer.table = function (token) {
     if (body) body = `<tbody>${body}</tbody>`;
     return `<div class="table-wrapper"><table><thead>${header}</thead>${body}</table></div>`;
 };
+
+function _diagramBlockHtml(source) {
+    return `<div class="code-block diagram-block" data-diagram-state="pending">`
+        + `<div class="code-block-header">`
+        + `<span class="code-block-lang">mermaid</span>`
+        + `<button type="button" class="code-copy-btn" aria-label="Copy diagram source">${iconCopy}<span>Copy</span></button>`
+        + `</div>`
+        + `<pre class="diagram-source"><code>${escapeHtml(source)}</code></pre>`
+        + `</div>`;
+}
+
 renderer.code = function (token) {
     const lang = (token.lang || '').trim().split(/\s+/)[0];
+    if (lang.toLowerCase() === 'mermaid') return _diagramBlockHtml(token.text);
     let highlighted;
     let langClass = '';
     try {
@@ -221,9 +235,13 @@ renderer.code = function (token) {
     } catch (e) {
         highlighted = escapeHtml(token.text);
     }
+    const wrapBtn = token.text.split('\n').some((line) => line.length > 88)
+        ? `<button type="button" class="code-wrap-btn" aria-pressed="false" title="Wrap long lines">${iconWrap}<span>Wrap</span></button>`
+        : '';
     return `<div class="code-block">`
         + `<div class="code-block-header">`
         + `<span class="code-block-lang">${escapeHtml(lang || 'code')}</span>`
+        + wrapBtn
         + `<button type="button" class="code-copy-btn" aria-label="Copy code">${iconCopy}<span>Copy</span></button>`
         + `</div>`
         + `<pre><code class="hljs${langClass}">${highlighted}</code></pre>`
@@ -242,6 +260,13 @@ marked.setOptions({
 });
 
 document.addEventListener('click', (e) => {
+    const wrapBtn = e.target.closest('.code-wrap-btn');
+    if (wrapBtn) {
+        const on = wrapBtn.closest('.code-block').classList.toggle('wrap');
+        wrapBtn.setAttribute('aria-pressed', String(on));
+        wrapBtn.querySelector('span').textContent = on ? 'Unwrap' : 'Wrap';
+        return;
+    }
     const btn = e.target.closest('.code-copy-btn');
     if (!btn) return;
     const codeEl = btn.closest('.code-block')?.querySelector('pre code');
@@ -688,6 +713,8 @@ export function displayMessage(sender, text, date = new Date(), messageId = null
         if (hasScore && whyHandler) {
             bar.appendChild(_createScoreWrap(payload, () => whyHandler(payload)));
         }
+        const turnSources = normalizeSources(payload?.sources);
+        if (turnSources.length) bar.appendChild(_createSourcesButton(turnSources));
         if (copyBtn) bar.appendChild(copyBtn);
         if (ttsBtn) bar.appendChild(ttsBtn);
         if (overflowCtrl) bar.appendChild(overflowCtrl);
@@ -754,6 +781,7 @@ export function displayMessage(sender, text, date = new Date(), messageId = null
             typeWriterEffect(chatBubble, final_html, () => {
                 if (!chatBubble.contains(metaDiv)) chatBubble.appendChild(metaDiv);
                 if (csvHtml) _wireCsvActions(chatBubble);
+                renderDiagramsIn(chatBubble);
                 ui.scrollToBottom();
                 chatBubble.removeEventListener('click', clickHandler);
                 chatBubble.classList.remove('cursor-pointer');
@@ -761,6 +789,7 @@ export function displayMessage(sender, text, date = new Date(), messageId = null
         } else {
             chatBubble.insertAdjacentHTML('afterbegin', final_html);
             if (csvHtml) _wireCsvActions(chatBubble);
+            renderDiagramsIn(chatBubble);
             chatBubble.classList.remove('cursor-pointer');
         }
     }
@@ -796,6 +825,15 @@ export function updateMessageWithAudit(messageId, payload, whyHandler) {
             metaDiv.querySelector('.conflict-note')?.remove();
             const note = _createConflictNote(payload, () => whyHandler(payload));
             if (note) metaDiv.prepend(note);
+        }
+    }
+
+    const turnSources = normalizeSources(payload?.sources);
+    if (turnSources.length) {
+        const bar = container.querySelector('.meta .msg-actionbar');
+        if (bar && !bar.querySelector('.sources-btn')) {
+            const anchor = bar.querySelector('.score-wrap');
+            bar.insertBefore(_createSourcesButton(turnSources), anchor ? anchor.nextSibling : bar.firstChild);
         }
     }
 
@@ -915,6 +953,87 @@ function escapeHtml(s) {
     return String(s ?? '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+const SOURCE_KIND_LABEL = { document: 'Document', web: 'Web', tool: 'Tool' };
+
+function safeSourceUrl(url) {
+    const value = String(url ?? '').trim();
+    return /^https?:\/\//i.test(value) ? value.slice(0, 500) : '';
+}
+
+function sourceHost(url) {
+    try {
+        return new URL(url).host;
+    } catch {
+        return '';
+    }
+}
+
+export function normalizeSources(sources) {
+    if (!Array.isArray(sources)) return [];
+    return sources.filter(s => s && typeof s === 'object' && typeof s.title === 'string').slice(0, 40);
+}
+
+function _mergeDuplicateSources(sources) {
+    const merged = [];
+    const byUrl = new Map();
+    normalizeSources(sources).forEach((source) => {
+        const url = safeSourceUrl(source.url);
+        const key = url || `#${merged.length}`;
+        let item = byUrl.get(key);
+        if (!item) {
+            item = { ...source, url, excerpt: [] };
+            delete item.excerpts;
+            byUrl.set(key, item);
+            merged.push(item);
+        }
+        [...[source.excerpt].flat(2), ...[source.excerpts].flat(2)].forEach((text) => {
+            if (typeof text === 'string' && text.trim() && !item.excerpt.includes(text)) {
+                item.excerpt.push(text);
+            }
+        });
+    });
+    return merged;
+}
+
+export function renderSourcesListHtml(sources) {
+    const list = _mergeDuplicateSources(sources);
+    if (!list.length) {
+        return '<p class="sources-empty">No sources were recorded for this answer.</p>';
+    }
+    return list.map((s, i) => {
+        const kind = SOURCE_KIND_LABEL[s.kind] ? s.kind : 'tool';
+        const url = safeSourceUrl(s.url);
+        const title = escapeHtml(String(s.title).slice(0, 200)) || 'Source';
+        const name = url
+            ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+            : title;
+        const host = url ? `<span class="sources-host">${escapeHtml(sourceHost(url))}</span>` : '';
+        const excerpts = [...[s.excerpt].flat(2), ...[s.excerpts].flat(2)]
+            .filter((text) => typeof text === 'string' && text.trim())
+            .slice(0, 3)
+            .map((text) => text.slice(0, 600));
+        return `<div class="sources-item">
+            <div class="sources-item-head"><span class="sources-kind">${escapeHtml(SOURCE_KIND_LABEL[kind])}</span>${host}</div>
+            <div class="sources-title">${name}</div>
+            ${excerpts.map((text) => `<div class="sources-excerpt">${escapeHtml(text)}</div>`).join('')}
+        </div>`;
+    }).join('');
+}
+
+function _createSourcesButton(sources) {
+    const btn = document.createElement('button');
+    btn.className = 'sources-btn shrink-0';
+    btn.type = 'button';
+    btn.title = 'Sources used in this answer';
+    btn.setAttribute('aria-label', 'Show sources used in this answer');
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.innerHTML = iconSources;
+    btn.onclick = () => ui.showModal('sources', {
+        html: renderSourcesListHtml(sources),
+    });
+    return btn;
 }
 
 const LOCK_ICON = `<svg class="inline-block w-3 h-3 -mt-0.5 mr-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-label="Non-negotiable"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>`;

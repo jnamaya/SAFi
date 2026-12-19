@@ -513,6 +513,93 @@ def _tool_audit_entry(
     return entry
 
 
+_SOURCE_KINDS = ("document", "web", "tool")
+_MAX_TURN_SOURCES = 40
+_MAX_EXCERPTS_PER_SOURCE = 3
+_SOURCE_EXCERPT_CHARS = 280
+_READ_ONLY_TOOL_HINTS = (
+    "search", "read", "fetch", "get", "query", "list", "find", "browse", "lookup", "retrieve",
+)
+
+
+def _clip_source_excerpt(value: Any) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) > _SOURCE_EXCERPT_CHARS:
+        return text[:_SOURCE_EXCERPT_CHARS].rstrip() + "…"
+    return text
+
+
+def _safe_source_url(value: Any) -> str:
+    url = str(value or "").strip()
+    return url[:500] if url.startswith(("http://", "https://")) else ""
+
+
+def _merge_sources(target: list, incoming: Any) -> list:
+    if not isinstance(incoming, list):
+        return target
+    for item in incoming:
+        if not isinstance(item, dict) or item.get("kind") not in _SOURCE_KINDS:
+            continue
+        kind = item["kind"]
+        title = str(item.get("title") or "").strip()[:200] or kind
+        url = _safe_source_url(item.get("url"))
+        excerpt = _clip_source_excerpt(item.get("excerpt"))
+        existing = next(
+            (s for s in target if s["kind"] == kind and s["title"] == title and s["url"] == url),
+            None,
+        )
+        if existing is not None:
+            if excerpt and excerpt not in existing["excerpts"] \
+                    and len(existing["excerpts"]) < _MAX_EXCERPTS_PER_SOURCE:
+                existing["excerpts"].append(excerpt)
+            continue
+        target.append({"kind": kind, "title": title, "url": url, "excerpts": [excerpt] if excerpt else []})
+        if len(target) >= _MAX_TURN_SOURCES:
+            return target
+    return target
+
+
+def _tool_result_sources(tool_name: str, result: Any) -> list:
+    if not isinstance(result, (dict, list, str)) or isinstance(result, bool):
+        return []
+    parsed = result
+    if isinstance(result, str):
+        stripped = result.strip()
+        if not stripped:
+            return []
+        if stripped.startswith(("[", "{")):
+            try:
+                parsed = json.loads(stripped)
+            except (ValueError, TypeError):
+                parsed = result
+    if isinstance(parsed, dict) and isinstance(parsed.get("results"), list):
+        parsed = parsed["results"]
+    web = []
+    if isinstance(parsed, list):
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            url = _safe_source_url(item.get("href") or item.get("url") or item.get("link"))
+            if not url:
+                continue
+            web.append({
+                "kind": "web",
+                "title": str(item.get("title") or url)[:200],
+                "url": url,
+                "excerpt": item.get("body") or item.get("snippet") or item.get("description") or "",
+            })
+    if web:
+        return web
+    name = str(tool_name or "").lower()
+    if not isinstance(parsed, str) and name.rsplit(".", 1)[-1].find("search") >= 0:
+        return []
+    if not any(hint in name for hint in _READ_ONLY_TOOL_HINTS):
+        return []
+    if isinstance(parsed, str) and not parsed.strip():
+        return []
+    return [{"kind": "tool", "title": str(tool_name or "tool")[:80], "excerpt": ""}]
+
+
 def _audit_params(parameters) -> dict:
     if not isinstance(parameters, dict):
         return {"_value": _clip(parameters)}
@@ -943,6 +1030,7 @@ class SAFi:
         new_title: Optional[str],
         recent_turns_text: str,
         tool_audit: list,
+        turn_sources: Optional[list] = None,
     ) -> Optional[Dict[str, Any]]:
         audit_tool_trigger = (
             isinstance(self.profile.get("will_rules"), dict)
@@ -1002,6 +1090,8 @@ class SAFi:
                 except Exception as exc:
                     self.log.error(f"Orchestrator: Server tool '{name}' raised: {exc}")
                     server_result = f"ERROR: tool execution failed — {exc}"
+            if turn_sources is not None:
+                _merge_sources(turn_sources, _tool_result_sources(name, server_result))
             entry: Dict[str, Any] = {
                 "tool_name": name,
                 "parameters": params,
@@ -1055,6 +1145,7 @@ class SAFi:
             will_decision="approve",
             will_stage="tool_intent",
             governance_record=governance_record,
+            sources=turn_sources or None,
         )
         self.store.update_message_content(message_id, batch_summary, audit_status="complete")
         self._append_log(governance_record)
@@ -1072,6 +1163,7 @@ class SAFi:
             "willReason": f"Batch of {len(entries)} tool calls approved.",
             "audit_status": "complete",
             "conscienceLedger": [],
+            "sources": turn_sources or [],
             "toolProposalLedger": [],
         }
 
@@ -1471,6 +1563,7 @@ class SAFi:
 
         if client_owned:
             record_harness_progress(self.store, message_id, "analyzing")
+        turn_sources: list = []
         self.store.update_message_reasoning(message_id, "Drafting a response...")
         intent, r_t, retrieved_context = await self.intellect_engine.generate(
             user_prompt=prompt_with_date,
@@ -1485,6 +1578,7 @@ class SAFi:
             message_id=message_id,
             tools_override=client_owned_tools if client_owned else None,
             tool_results_supplied=len(client_tool_results),
+            sources_out=turn_sources,
         )
 
         tool_audit: list = []
@@ -1587,6 +1681,7 @@ class SAFi:
                     new_title=new_title,
                     recent_turns_text=recent_turns_text,
                     tool_audit=tool_audit,
+                    turn_sources=turn_sources,
                 )
                 if batch_payload is not None:
                     return batch_payload
@@ -1699,6 +1794,7 @@ class SAFi:
                         except Exception as exc:
                             self.log.error(f"Orchestrator: Server tool '{tool_name}' raised: {exc}")
                             server_result = f"ERROR: tool execution failed — {exc}"
+                    _merge_sources(turn_sources, _tool_result_sources(tool_name, server_result))
                     self._record_harness_progress(message_id, "finalizing")
                     tool_event = [{
                         "tool_name": tool_name,
@@ -1769,6 +1865,8 @@ class SAFi:
                             res_payload["result"] = json.dumps(server_result, ensure_ascii=False)
                         else:
                             res_payload["result"] = str(server_result)
+                    if turn_sources:
+                        res_payload["sources"] = turn_sources
                     return res_payload
 
                 if tool_name == "task" and loop_stopped:
@@ -1931,6 +2029,8 @@ class SAFi:
                             f"({result_reason}). Do not retry this call; answer using only "
                             "the information already gathered."
                         )
+                    elif _tool_error is None:
+                        _merge_sources(turn_sources, _tool_result_sources(current_tool_name, tool_result))
 
                     self.log.info(
                         f"Orchestrator: Tool '{current_tool_name}' executed in {_tool_duration_ms}ms. "
@@ -2342,7 +2442,7 @@ class SAFi:
         }
 
         self.store.update_audit_results(message_id, ledger, S_t, note, self.active_profile_name, self.values, None,
-                                drift=drift_val,
+                                drift=drift_val, sources=turn_sources,
                                 policy_id=(self.profile or {}).get("policy_id"),
                                 policy_version=(self.profile or {}).get("policy_version"),
                                 model_attribution=self.model_attribution,
@@ -2384,6 +2484,7 @@ class SAFi:
             "activeProfile": self.active_profile_name, "activeValues": self.values, "profileValues": self.values,
             "messageId": message_id, "suggestedPrompts": S_p,
             "conscienceLedger": ledger, "spirit_score": S_t, "spiritNote": note,
+            "sources": turn_sources,
             "policyId": (self.profile or {}).get("policy_id"),
             "policyVersion": (self.profile or {}).get("policy_version"),
             "audit_status": "complete",

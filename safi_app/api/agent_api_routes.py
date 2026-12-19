@@ -680,7 +680,7 @@ def list_agent_shares(key):
     org_id = agent['org_id']
     try:
         role_order = sorted(ROLE_CONFIG["levels"], key=ROLE_CONFIG["levels"].get, reverse=True)
-        members = db.get_organization_members(org_id, role_order)
+        members, _ = db.get_organization_members(org_id, role_order, per_page=200)
     except Exception:
         members = []
     return jsonify({

@@ -79,6 +79,9 @@ export function _initElements() {
     profileModal: document.getElementById('profile-details-modal'),
     profileModalContent: document.getElementById('profile-details-content'),
 
+    sourcesModal: document.getElementById('sources-modal'),
+    sourcesModalContent: document.getElementById('sources-content'),
+
     sidebarElement: null,
     sidebarOverlay: null,
     menuToggleButton: document.getElementById('menu-toggle'),
@@ -276,6 +279,12 @@ export function showModal(kind, data) {
     elements.demoLimitModal.classList.remove('hidden');
     elements.closeDemoLimitBtn.onclick = closeModal;
   }
+  else if (kind === 'sources') {
+    if (elements.sourcesModalContent) elements.sourcesModalContent.innerHTML = data.html;
+    elements.sourcesModal.classList.remove('hidden');
+    const closeSourcesBtn = document.getElementById('close-sources-btn');
+    if (closeSourcesBtn) closeSourcesBtn.onclick = closeModal;
+  }
 
   elements.modalBackdrop.classList.remove('hidden');
 }
@@ -291,6 +300,7 @@ export function closeModal() {
   if (elements.projectNameModal) elements.projectNameModal.classList.add('hidden');
   if (elements.deleteProjectModal) elements.deleteProjectModal.classList.add('hidden');
   if (elements.demoLimitModal) elements.demoLimitModal.classList.add('hidden');
+  if (elements.sourcesModal) elements.sourcesModal.classList.add('hidden');
 
   if (elements.profileModal) {
     elements.profileModal.classList.add('hidden');

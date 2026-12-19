@@ -1,9 +1,81 @@
 import json
 import logging
 import asyncio
+import os
+import urllib.request
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 logger = logging.getLogger("web_search_mcp")
+
+
+def _google_cse_text(query: str, max_results: int) -> list:
+    api_key = (os.environ.get("GOOGLE_CSE_API_KEY") or "").strip()
+    cx = (os.environ.get("GOOGLE_CSE_CX") or "").strip()
+    if not api_key or not cx:
+        return []
+    num = max(1, min(int(max_results or 10), 10))
+    url = "https://www.googleapis.com/customsearch/v1?" + urlencode({
+        "key": api_key,
+        "cx": cx,
+        "q": query,
+        "num": num,
+    })
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = data.get("items") or []
+    return [
+        {
+            "title": it.get("title", ""),
+            "body": it.get("snippet", ""),
+            "href": it.get("link", ""),
+            "source": it.get("displayLink", ""),
+        }
+        for it in items
+    ]
+
+
+def _serper_text(query: str, max_results: int) -> list:
+    api_key = (os.environ.get("SERPER_API_KEY") or "").strip()
+    if not api_key:
+        return []
+    num = max(1, min(int(max_results or 10), 20))
+    req = urllib.request.Request(
+        "https://google.serper.dev/search",
+        data=json.dumps({"q": query, "num": num}).encode("utf-8"),
+        headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = data.get("organic") or []
+    return [
+        {
+            "title": it.get("title", ""),
+            "body": it.get("snippet", ""),
+            "href": it.get("link", ""),
+            "source": urlsplit(it.get("link", "")).hostname or "",
+        }
+        for it in items
+    ]
+
+
+def _search_text_sync(query: str, max_results: int) -> list:
+    if os.environ.get("GOOGLE_CSE_API_KEY") and os.environ.get("GOOGLE_CSE_CX"):
+        try:
+            res = _google_cse_text(query, max_results)
+            if res:
+                return res
+        except Exception as exc:
+            logger.warning("web_search Google CSE failed, falling back: %s", exc)
+    if os.environ.get("SERPER_API_KEY"):
+        try:
+            res = _serper_text(query, max_results)
+            if res:
+                return res
+        except Exception as exc:
+            logger.warning("web_search Serper failed, falling back: %s", exc)
+    return _ddg_text(query, max_results)
+
 
 def _ddg_text(query: str, max_results: int) -> list:
     from ddgs import DDGS
@@ -100,7 +172,7 @@ async def search_web(query: str | list[str], max_results: int = 15) -> str:
         raw_results = []
         for item in queries:
             try:
-                raw_results.extend(await asyncio.to_thread(_ddg_text, item, max_results))
+                raw_results.extend(await asyncio.to_thread(_search_text_sync, item, max_results))
             except Exception as exc:
                 logger.warning("web_search query failed: %s: %s", item, exc)
         results = _deduplicate_results(_format_text_results(raw_results))

@@ -26,7 +26,7 @@
   
   <link rel="preload" href="assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
 <script defer src="js/lib/highlight.min.js"></script>  <link href="css/main.css?v=20261122.1" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261122.2">
+  <link rel="stylesheet" href="css/styles.css?v=20261212.4">
 <script>
 const theme = localStorage.theme;
     if (theme === 'dark' || (!theme && theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -978,6 +978,21 @@ const theme = localStorage.theme;
       </button>
     </div>
   </div>
+
+  <div id="sources-modal" role="dialog" aria-modal="true" aria-labelledby="sources-modal-title"
+    class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-white dark:bg-neutral-900 rounded-xl shadow-2xl p-6 z-50 hidden mx-4">
+    <div class="flex items-center justify-between gap-3 mb-4">
+      <h3 id="sources-modal-title" class="text-lg font-bold">Sources</h3>
+      <button id="close-sources-btn" type="button" aria-label="Close"
+        class="p-2 rounded-lg text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <div id="sources-content" class="sources-list"></div>
+  </div>
+
 <script type="module" src="js/core/app.js?v=20260928.4"></script><script>
 const _isNative = false;
     const _HOST = '';

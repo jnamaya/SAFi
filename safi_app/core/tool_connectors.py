@@ -6,28 +6,28 @@ CONNECTOR_TOOLS: Dict[str, Tuple[str, ...]] = {
     "agentic_coding": (
         "read", "grep", "glob", "list",
         "bash", "write", "edit", "patch", "delete",
-        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question",
+        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question", "schedule_followup",
     ),
     "coding_harness": (
         "read", "grep", "glob", "list",
         "bash", "write", "edit", "patch", "delete",
-        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question",
+        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question", "schedule_followup",
     ),
     "software_engineer_tools": (
         "read", "grep", "glob", "list",
         "bash", "write", "edit", "patch", "delete",
-        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question",
+        "webfetch", "websearch", "task", "todowrite", "skill", "lsp", "question", "schedule_followup",
     ),
     "sysadmin_tools": (
         "read", "grep", "glob", "list",
         "bash", "write", "edit", "delete",
-        "webfetch", "websearch", "todowrite", "question",
+        "webfetch", "websearch", "todowrite", "question", "schedule_followup",
         "m365_admin", "azure_admin", "cloud_status",
     ),
     "security_engineer_tools": (
         "read", "grep", "glob", "list",
         "bash", "write", "edit", "patch", "delete",
-        "webfetch", "websearch", "task", "todowrite", "question",
+        "webfetch", "websearch", "task", "todowrite", "question", "schedule_followup",
     ),
     "find_places": ("find_places",),
     "get_analyst_recommendations": ("get_analyst_recommendations",),

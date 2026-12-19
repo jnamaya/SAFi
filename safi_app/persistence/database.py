@@ -581,6 +581,10 @@ def init_db():
             cursor.execute("ALTER TABLE chat_history ADD COLUMN will_decision VARCHAR(16) DEFAULT NULL AFTER model_attribution")
             cursor.execute("ALTER TABLE chat_history ADD COLUMN will_stage VARCHAR(16) DEFAULT NULL AFTER will_decision")
 
+        cursor.execute("SHOW COLUMNS FROM chat_history LIKE 'sources'")
+        if not cursor.fetchone():
+            cursor.execute("ALTER TABLE chat_history ADD COLUMN sources LONGTEXT DEFAULT NULL")
+
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS prompt_usage (
                 id INT PRIMARY KEY AUTO_INCREMENT,
@@ -1288,6 +1292,29 @@ def _decode_suggested_prompts(value):
             return None
     return obj if isinstance(obj, list) else None
 
+def _encode_sources(sources):
+    if sources is None:
+        return None
+    return json.dumps(crypto.encrypt_value(json.dumps(sources)))
+
+def _decode_sources(value):
+    if value is None:
+        return None
+    obj = value
+    if isinstance(obj, (bytes, bytearray)):
+        obj = obj.decode("utf-8", errors="replace")
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except (ValueError, TypeError):
+            return None
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(crypto.decrypt_value(obj))
+        except (ValueError, TypeError):
+            return None
+    return obj if isinstance(obj, list) else None
+
 def fetch_user_conversations(user_id, source="web"):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
@@ -1531,6 +1558,8 @@ def fetch_chat_history_for_conversation(cid, limit=50, offset=0, user_id=None):
             crypto.decrypt_fields(r, ("content", "spirit_note", "conscience_ledger", "reasoning_log"))
             if "suggested_prompts" in r:
                 r["suggested_prompts"] = _decode_suggested_prompts(r["suggested_prompts"])
+            if "sources" in r:
+                r["sources"] = _decode_sources(r["sources"])
         return rows
     finally:
         cursor.close()
@@ -1729,7 +1758,8 @@ def is_message_cancelled(msg_id):
 
 def update_audit_results(msg_id, ledger, score, note, pname, pvals, prompts=None, drift=None,
                          policy_id=None, policy_version=None, model_attribution=None,
-                         will_decision=None, will_stage=None, governance_record=None):
+                         will_decision=None, will_stage=None, governance_record=None,
+                         sources=None):
     try:
         from ..core.services import provider_governance as _pg
         _org_id = _pg.active_org()
@@ -1760,6 +1790,11 @@ def update_audit_results(msg_id, ledger, score, note, pname, pvals, prompts=None
                              pname, policy_id, policy_version, model_attribution,
                              will_decision, will_stage,
                              json.dumps(pvals), _encode_suggested_prompts(prompts), msg_id))
+        if sources is not None:
+            cursor.execute(
+                "UPDATE chat_history SET sources=%s WHERE message_id=%s",
+                (_encode_sources(sources), msg_id),
+            )
         if row:
             try:
                 _maybe_enqueue_review(
@@ -1909,7 +1944,8 @@ def get_audit_result(msg_id, user_id=None):
                 """SELECT ch.id, ch.conversation_id,
                           ch.audit_status, ch.conscience_ledger, ch.spirit_score, ch.drift, ch.spirit_note,
                           ch.profile_name, ch.policy_id, ch.policy_version,
-                          ch.profile_values, ch.suggested_prompts, ch.reasoning_log
+                          ch.profile_values, ch.suggested_prompts, ch.reasoning_log,
+                          ch.sources
                    FROM chat_history ch
                    JOIN conversations c ON ch.conversation_id = c.id
                    WHERE ch.message_id=%s AND c.user_id=%s""",
@@ -1920,7 +1956,7 @@ def get_audit_result(msg_id, user_id=None):
                 """SELECT id, conversation_id,
                           audit_status, conscience_ledger, spirit_score, drift, spirit_note,
                           profile_name, policy_id, policy_version,
-                          profile_values, suggested_prompts, reasoning_log
+                          profile_values, suggested_prompts, reasoning_log, sources
                    FROM chat_history WHERE message_id=%s""",
                 (msg_id,),
             )
@@ -1959,6 +1995,7 @@ def get_audit_result(msg_id, user_id=None):
                 "values": row['profile_values'],
                 "suggested_prompts": _decode_suggested_prompts(row['suggested_prompts']),
                 "reasoning_log": row['reasoning_log'],
+                "sources": _decode_sources(row.get('sources')),
                 **redirect_context,
                 "spirit_scores_history": _spirit_score_history(
                     cursor, row['conversation_id'], row['id']),

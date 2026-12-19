@@ -1063,7 +1063,7 @@ def list_conversation_shares(conversation_id):
     org_id = (session.get('user') or {}).get('org_id')
     try:
         role_order = sorted(ROLE_CONFIG["levels"], key=ROLE_CONFIG["levels"].get, reverse=True)
-        members = db.get_organization_members(org_id, role_order) if org_id else []
+        members, _ = db.get_organization_members(org_id, role_order, per_page=200) if org_id else ([], 0)
     except Exception:
         members = []
     try:
@@ -1184,7 +1184,7 @@ def list_project_shares(project_id):
     org_id = (session.get('user') or {}).get('org_id')
     try:
         role_order = sorted(ROLE_CONFIG["levels"], key=ROLE_CONFIG["levels"].get, reverse=True)
-        members = db.get_organization_members(org_id, role_order) if org_id else []
+        members, _ = db.get_organization_members(org_id, role_order, per_page=200) if org_id else ([], 0)
     except Exception:
         members = []
     try:
